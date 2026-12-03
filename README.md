@@ -3,7 +3,7 @@
 Main website for [bryce.me](https://bryce.me) - a personal portfolio website featuring an interactive WebGL portal cube and information about my work in computer vision, photography, and graphics.
 
 - **Interactive 3D Portal Cube**: Built with Three.js and the custom [webgl-portals](https://github.com/bryce-evans/webgl-portals) framework
-- **Hover Interactions**: Objects inside portals highlight ad/or jiggle when hovered over
+- **Hover Interactions**: Cubes bounce; cones twist; polyhedra tumble; toruses wobble with springy squash-and-stretch
 - **Responsive Design**: Works on desktop and mobile devices
 
 
@@ -91,6 +91,26 @@ Then open http://localhost:8000 in your browser.
 Press `D` to toggle debug mode, which allows you to view individual portal scenes:
 - Press `1-6` to view individual scenes
 - Press `0` to view all scenes (normal mode)
+
+### Shape Interactions
+
+Move the pointer onto a procedural shape inside a portal to kick off its animation.
+Moving across it adds energy, capped so the motion stays bounded:
+
+- **Cubes:** the original breathing bounce.
+- **Cones:** a twisting, tipping wobble.
+- **Dodecahedra:** a gentle turn with a subtle pulse.
+- **Icosahedra:** a multi-axis tumble.
+- **Tetrahedra:** a stronger rocking motion with squash-and-stretch.
+- **Toruses:** a tilting, rolling wobble.
+
+Animations decay back to each shape's original rotation and scale. Room walls are
+excluded, and newly generated procedural scenes use the same interactions.
+The combined Cornell-box model is left unchanged rather than animating its walls.
+
+Motion profiles and decay live in `js/utils/JiggleHoverBehavior.js`; pointer entry
+and movement are dispatched by `js/PortalHoverManager.js`.
+
 
 ## Deployment
 

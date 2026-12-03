@@ -57,6 +57,9 @@ class PortalHoverManager {
     const dy = this.mousePosition.y - this.previousMousePosition.y;
     const mouseMoveAmount = Math.sqrt(dx * dx + dy * dy);
 
+    // Pick at the new pointer position, not the object from the previous frame.
+    this.pick();
+
     // Delegate hover handling to the object's scene if it has handleHover method
     if (this.hoveredObject && mouseMoveAmount > 0.001 && mouseMoveAmount < 100) {
       const objectScene = this.findSceneForObject(this.hoveredObject);
@@ -90,7 +93,7 @@ class PortalHoverManager {
   }
 
   updateJiggleAnimations() {
-    const deltaTime = this.clock.getDelta();
+    const deltaTime = Math.min(this.clock.getDelta(), 0.05);
 
     // Delegate animation updates to main scene if it has the method
     if (typeof this.scene.updateAnimations === 'function') {
@@ -138,55 +141,13 @@ class PortalHoverManager {
       }
     }
 
-    // highlight hovered objects.
-    // this.updateHoverEffects();
-  }
-
-  updateHoverEffects() {
-    // Remove hover effect from previously hovered object
-    if (this.previousHovered && this.previousHovered !== this.hoveredObject) {
-      this.setHoverState(this.previousHovered, false);
-    }
-
-    // Apply hover effect to newly hovered object
-    if (this.hoveredObject) {
-      this.setHoverState(this.hoveredObject, true);
-    }
-  }
-
-  setHoverState(object, isHovered) {
-    if (!object.material) return;
-
-    // Only apply hover effect to inner geometry, not rooms
-    if (!this.isInnerGeometry(object)) return;
-
-    // Handle both single material and material arrays
-    const materials = Array.isArray(object.material)
-      ? object.material
-      : [object.material];
-
-    materials.forEach(material => {
-      if (isHovered) {
-        // Initialize jiggle on hover
-        this.initializeJiggle(object);
-
-        // Store original color
-        if (!object._originalColor) {
-          object._originalColor = material.color.getHex();
-        }
-
-        // Set to white
-        material.color.setHex(0xffffff);
-        material.needsUpdate = true;
-      } else {
-        // Restore original color
-        if (object._originalColor !== undefined) {
-          material.color.setHex(object._originalColor);
-          material.needsUpdate = true;
-          delete object._originalColor;
-        }
+    // A single entrance gives a visible kick, even if the pointer then stops.
+    if (this.hoveredObject && this.hoveredObject !== this.previousHovered) {
+      const objectScene = this.findSceneForObject(this.hoveredObject);
+      if (objectScene && typeof objectScene.handleHover === 'function') {
+        objectScene.handleHover(this.hoveredObject, 0.8);
       }
-    });
+    }
   }
 
   clearHover() {
@@ -195,10 +156,8 @@ class PortalHoverManager {
     this.mousePosition.y = -100000;
     this.mouseHasEntered = false;
 
-    if (this.hoveredObject) {
-      this.setHoverState(this.hoveredObject, false);
-      this.hoveredObject = null;
-    }
+    this.hoveredObject = null;
+    this.previousHovered = null;
     this.hoveredPortal = null;
   }
 
