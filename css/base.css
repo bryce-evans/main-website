@@ -1,0 +1,183 @@
+@import url('https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;700;800&display=swap');
+
+@font-face {
+  font-family: helvetica-neue;
+  src: url('/fonts/helvetica-neue/helvetica-neue-bold.otf') format('opentype');
+  font-weight: 900;
+}
+
+@font-face {
+  font-family: helvetica-neue;
+  src: url('/fonts/helvetica-neue/helvetica-neue.otf') format('opentype');
+  font-weight: 700;
+}
+
+@font-face {
+  font-family: zona;
+  src: url('/fonts/zona/zona-extrabold.otf') format('opentype');
+  font-weight: 900;
+}
+
+html {
+  font-family: 'Open Sans', sans-serif;
+  color: #333;
+  background-image: url('../images/watercolor-paper-blue-white-small.jpg');
+  background-size: 600px;
+  background-repeat: repeat;
+}
+
+::selection {
+  background: #EC3F12;
+  color: white;
+  -webkit-background-clip: none;
+  -webkit-text-fill-color: white;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+}
+
+.subtitle {
+  font-size: 22px;
+  color: hsl(0, 0%, 35%);
+}
+
+a {
+  font-weight: 700;
+  color: #EC3F12;
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: zona, helvetica-neue, Helvetica, Arial, Sans-Serif;
+  font-weight: 900;
+  margin: 12px;
+}
+
+h1,
+h2 {
+  letter-spacing: .5px;
+}
+
+h1 {
+  font-size: 42pt;
+  background: -webkit-linear-gradient(#5a5a5a, #000);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+h2 {
+  font-size: 32pt;
+}
+
+h3 {
+  margin: 0;
+}
+
+.section {
+  margin: 0.5em auto -3em auto;
+  padding: 2em 0;
+  min-height: calc(100% - 0px);
+  width: 100%;
+  position: relative;
+}
+
+.section:before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  bottom: 0;
+  background-image: linear-gradient(45deg, #654ea3, #eaafc8);
+  transform: skewY(-8deg);
+}
+
+.footer {
+  position: absolute;
+  bottom: 0;
+}
+
+.section.footer {
+  height: 4em;
+  z-index: 0;
+  min-height: 0;
+  position: absolute;
+  bottom: 0;
+}
+
+.section-content {
+  z-index: 2;
+}
+
+.blue.section {
+  background-color: #00abe4;
+  color: #eee;
+  min-height: 65ex;
+}
+
+:root {
+  --full-width: 100vw;
+  /* Preserve the existing angled footer: tan(8deg) / 2. */
+  --clip-padding: calc(var(--full-width) * 0.07027);
+}
+
+.striped {
+  color: #fcfcfc;
+  background-size: .5em .5em, 100% 100%;
+}
+
+.striped.blue {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.05) 50%, 0, transparent 100%),
+    linear-gradient(-135deg, #0cc, rgb(0, 94, 131));
+}
+
+.diagonal-top-only {
+  position: relative;
+  clip-path: polygon(0% calc(var(--clip-padding) * 2), 100% 0%, 100% 100%, 0% 100%);
+  -webkit-clip-path: polygon(0% calc(var(--clip-padding) * 2), 100% 0%, 100% 100%, 0% 100%);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D9E9EB;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B6E4ED;
+}
+
+::-webkit-scrollbar-track {
+  background: #FFFFFF;
+  border-radius: 10px;
+  box-shadow: inset 7px 10px 12px 0px #F0F0F0;
+}
+
+@media only screen and (hover: none) and (pointer: coarse) {
+  h1 {
+    font-size: 61pt;
+  }
+
+  h2 {
+    font-size: 48pt;
+  }
+
+  span.subtitle {
+    font-size: 33px;
+  }
+}

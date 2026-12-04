@@ -1,0 +1,40 @@
+* {
+  box-sizing: border-box;
+}
+
+.mandarin-page {
+  margin: auto;
+  max-width: 720px;
+  text-align: center;
+}
+
+.mandarin-art {
+  position: absolute;
+  top: 0;
+  right: -360px;
+  opacity: 0.4;
+  background-image: url('../../images/zhongwen.svg');
+  width: 510px;
+  height: 916px;
+}
+
+.mandarin-page .section-content {
+  width: 100%;
+  text-align: left;
+  padding-left: 4em;
+}
+
+.mandarin-page h1 {
+  margin-left: 0;
+}
+
+.mandarin-copy {
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.mandarin-photo {
+  display: inline-block;
+  border: 1px solid #444;
+  padding: 16px;
+}

@@ -12,10 +12,10 @@ Main website for [bryce.me](https://bryce.me) - a personal portfolio website fea
 ```
 main-website/
 ├── index.html             # Main landing page
-├── css/                   # Stylesheets
-│   ├── main.css           # Main styles
-│   ├── fadein.css         # Fade-in animations
-│   └── skew.css           # Skew effects
+├── css/
+│   ├── base.css           # Shared typography, texture, and angled footer
+│   ├── home.css           # Cube, links, and debug UI
+│   └── pages/             # Mandarin and independently styled eulogy
 ├── images/                # Images and icons
 │   ├── favicon.ico
 │   └── *.jpg, *.png, *.svg
@@ -33,6 +33,26 @@ main-website/
 ├── mycolor.html
 └── .do/                    # DigitalOcean deployment config
 ```
+
+### Styles and assets
+
+The landing page loads `base.css` then `home.css`; the Mandarin page loads
+`base.css` then `pages/why-zh.css`. The eulogy loads only its own stylesheet to
+preserve its separate typography and white background. The small color and 404
+pages remain self-contained. Obsolete draft-card, gradient, and animation styles
+and the unreferenced `fadein.css`/`skew.css` experiments have been removed.
+
+The active local assets are the four social icons, the blue-white paper texture,
+`zhongwen.svg`, Zona and Helvetica Neue fonts, and `Museo_Slab_300.otf`. The cube
+also loads the submodule's Cornell model. Google Fonts and Flickr remain external
+dependencies.
+
+An HTML/CSS/JS reference audit found no active website references to the other
+paper textures, `canvas-alpha.png`, Merriweather, `Museo_Slab_500_2.otf`,
+`SplendidB.ttf`, `atwriter.ttf`, or the empty `fonts/verlag` file. They remain
+unchanged: absence of a code reference does not establish that a public asset URL
+has no external consumers. Font license files and `images/favicon.ico` are also
+retained. Asset removal or relocation requires a separate public-URL decision.
 
 ## Getting Started
 

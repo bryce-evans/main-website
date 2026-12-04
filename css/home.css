@@ -1,0 +1,120 @@
+#icons {
+  display: flex;
+  justify-content: space-between;
+  max-width: 580px;
+  margin: 4em auto -4em auto;
+}
+
+.icon-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-decoration: none;
+}
+
+#icons>a>img {
+  transition-duration: 200ms;
+  padding: 1em;
+  height: 38px;
+  width: 38px;
+}
+
+#icons>a>img:hover {
+  transform: rotate(30deg);
+}
+
+.icon-label {
+  font-size: 14px;
+  font-weight: 400;
+  color: #666;
+  margin-top: -0.5em;
+  opacity: 0;
+  transition: opacity 200ms;
+  pointer-events: none;
+}
+
+.icon-link:hover {
+  text-decoration: none;
+}
+
+.icon-link:hover .icon-label {
+  opacity: 1;
+  text-decoration: none;
+}
+
+#cube-canvas {
+  height: 28em;
+  width: 28em;
+  margin: -2em auto;
+}
+
+.opacity0 {
+  opacity: 0;
+}
+
+.title.section-content {
+  position: absolute;
+  z-index: 2;
+  top: calc(50% - 320px);
+  top: max(0, 50% - 320px);
+}
+
+#debug_uvs {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+#debug_uvs>div {
+  border: 1px solid #444;
+  position: relative;
+  display: inline-block;
+}
+
+#debug_uvs>div>canvas {
+  position: relative;
+  left: 0;
+  top: 0;
+  z-index: 1;
+}
+
+#debug_uvs>div>canvas.overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+}
+
+#debug-indicator {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #0f0;
+  padding: 10px;
+  font-family: monospace;
+  display: none;
+  z-index: 1000;
+}
+
+@media only screen and (hover: none) and (pointer: coarse) {
+  #cube-canvas {
+    height: 42em;
+    width: 42em;
+    margin: -3em auto;
+  }
+
+  #icons>a>img {
+    height: 64px;
+    width: 64px;
+  }
+
+  #icons>a>img:hover {
+    transform: rotate(0deg);
+  }
+
+  .icon-label {
+    opacity: 1;
+    font-size: 18px;
+  }
+}

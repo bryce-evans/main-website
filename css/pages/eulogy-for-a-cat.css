@@ -1,0 +1,48 @@
+@font-face {
+  font-family: museo-slab;
+  src: url('/fonts/Museo_Slab_300.otf');
+  font-weight: 300;
+}
+
+html,
+h1 {
+  font-family: museo-slab;
+}
+
+p {
+  font-size: 12pt;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.eulogy-page {
+  margin: auto;
+  padding: 1em 0 0 0;
+  max-width: 860px;
+  text-align: center;
+}
+
+.eulogy-page .section-content {
+  width: 100%;
+  text-align: left;
+  padding-left: 4em;
+}
+
+.eulogy-photo {
+  float: left;
+  display: inline-block;
+  padding: 4px 16px 4px 4px;
+}
+
+.eulogy-copy {
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.eulogy-signature {
+  float: right;
+  text-align: right;
+  font-size: 12pt;
+}
