@@ -1,4 +1,5 @@
-import { JiggleHoverBehavior } from '../utils/JiggleHoverBehavior.js';
+import * as THREE from 'three';
+import { JiggleHoverBehavior } from '../interactions/JiggleHoverBehavior.js';
 
 class BoxGeometryScene extends THREE.Scene {
   constructor(options = {}) {

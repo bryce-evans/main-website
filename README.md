@@ -19,10 +19,12 @@ main-website/
 ├── images/                # Images and icons
 │   ├── favicon.ico
 │   └── *.jpg, *.png, *.svg
-├── js/                       # JavaScript modules
-│   ├── MainPortalCube.js     # Main portal cube setup
-│   ├── PortalHoverManager.js # Hover interaction system
-│   └── scenes/               # Portal scene definitions
+├── js/                       # Browser ES modules
+│   ├── main.js               # Page startup and layout
+│   ├── MainPortalCube.js     # Renderer, camera, and cube setup
+│   ├── CubePlaybook.js       # Scene sequence
+│   ├── interactions/        # Pointer picking and shape animation
+│   └── scenes/               # Website scene definitions
 ├── fonts/                    # Custom fonts
 ├── icons/                    # Social media icons
 ├── webgl-portals/            # Git submodule (portal framework)
@@ -108,8 +110,14 @@ Animations decay back to each shape's original rotation and scale. Room walls ar
 excluded, and newly generated procedural scenes use the same interactions.
 The combined Cornell-box model is left unchanged rather than animating its walls.
 
-Motion profiles and decay live in `js/utils/JiggleHoverBehavior.js`; pointer entry
-and movement are dispatched by `js/PortalHoverManager.js`.
+Motion profiles and decay live in `js/interactions/JiggleHoverBehavior.js`;
+pointer entry and movement are dispatched by
+`js/interactions/PortalHoverManager.js`.
+
+`js/main.js` is the page's only startup module. It owns page layout and events;
+`MainPortalCube` owns camera framing and rendering. Scene modules explicitly
+import `three` rather than relying on a page-created global. For console
+inspection, `window.cube_scene` exposes the running controller.
 
 ### Portal dependency boundary
 

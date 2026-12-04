@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { GLTFLoader } from '../../webgl-portals/modules/three.js/examples/jsm/loaders/GLTFLoader.js';
 
 class CornellBoxScene extends THREE.Scene {

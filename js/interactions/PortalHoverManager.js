@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {PortalMesh} from '../webgl-portals/src/PortalMesh.js';
+import {PortalMesh} from '../../webgl-portals/src/PortalMesh.js';
 
 /**
  * Manages hover interactions for objects inside portal scenes.

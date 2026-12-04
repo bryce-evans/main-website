@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 class EncoderDecoderScene extends THREE.Scene {
   constructor(options = {}) {
     super(options);

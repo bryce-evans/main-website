@@ -1,5 +1,5 @@
 import { RandomGeometryScene as GeometryScene } from '../../webgl-portals/examples/js/utils/RandomGeometryScene.js';
-import { JiggleHoverBehavior } from '../utils/JiggleHoverBehavior.js';
+import { JiggleHoverBehavior } from '../interactions/JiggleHoverBehavior.js';
 
 // Reuse the library's geometry; interaction policy belongs to the website.
 class RandomGeometryScene extends GeometryScene {
