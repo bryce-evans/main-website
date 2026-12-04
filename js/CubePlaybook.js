@@ -1,4 +1,4 @@
-import { RandomGeometryScene } from '../webgl-portals/examples/js/utils/RandomGeometryScene.js';
+import { RandomGeometryScene } from './scenes/RandomGeometryScene.js';
 import { BoxGeometryScene } from './scenes/BoxGeometryScene.js';
 import { CornellBoxScene } from './scenes/CornellBoxScene.js';
 

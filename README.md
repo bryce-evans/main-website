@@ -111,6 +111,20 @@ The combined Cornell-box model is left unchanged rather than animating its walls
 Motion profiles and decay live in `js/utils/JiggleHoverBehavior.js`; pointer entry
 and movement are dispatched by `js/PortalHoverManager.js`.
 
+### Portal dependency boundary
+
+The website owns scene sequencing and hover behavior. Its
+`js/scenes/RandomGeometryScene.js` extends the framework's geometry-only example
+and adds the same hover hooks as the box scene. The framework never imports
+website modules.
+
+Intentional submodule dependencies are `CubePortalLayout`, the generic random
+scene, Three.js (including OrbitControls and GLTFLoader), jQuery, and the Cornell
+box model in `webgl-portals/examples/rsc/models/`. These example assets are runtime
+dependencies, not disposable demos. Keep the single `three` import-map identity.
+Commit library changes inside `webgl-portals/` before updating the parent pointer;
+publish the library commit before deploying a parent that references it.
+
 
 ## Deployment
 

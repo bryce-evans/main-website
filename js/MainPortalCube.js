@@ -1,9 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../webgl-portals/modules/three.js/examples/jsm/controls/OrbitControls.js';
 import { CubePortalLayout } from '../webgl-portals/src/layouts/CubePortalLayout.js';
-import { RandomGeometryScene } from '../webgl-portals/examples/js/utils/RandomGeometryScene.js';
-import { BoxGeometryScene } from './scenes/BoxGeometryScene.js';
-import { CornellBoxScene } from './scenes/CornellBoxScene.js';
 import { PortalHoverManager } from './PortalHoverManager.js';
 import { CubePlaybook } from './CubePlaybook.js';
 
