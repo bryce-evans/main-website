@@ -2,17 +2,20 @@
   "name": "bryce-website",
   "version": "1.0.0",
   "description": "Main website for bryce.me",
-  "main": "index.js",
+  "private": true,
   "devDependencies": {
     "eslint": "^7.25.0",
-    "eslint-config-google": "^0.14.0",
     "js-beautify": "^1.15.4"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "format": "npm run format:js && npm run format:html",
-    "format:js": "js-beautify --replace --config .jsbeautifyrc js/*.js js/**/*.js",
-    "format:html": "html-beautify --replace --config .jsbeautifyrc *.html"
+    "serve": "python3 -m http.server --bind 127.0.0.1",
+    "lint": "eslint js --ext .js",
+    "format": "node scripts/format.cjs --write",
+    "format:js": "node scripts/format.cjs --write js",
+    "format:html": "node scripts/format.cjs --write html",
+    "format:css": "node scripts/format.cjs --write css",
+    "format:check": "node scripts/format.cjs --check",
+    "check": "npm run lint && npm run format:check"
   },
   "repository": {
     "type": "git",

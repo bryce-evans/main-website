@@ -58,8 +58,9 @@ retained. Asset removal or relocation requires a separate public-URL decision.
 
 ### Prerequisites
 
-- A web server (any static file server will work)
-- Git (for cloning submodules)
+- Node.js and npm for development tooling
+- Python 3 for the local static server
+- Git for cloning the repository and its submodules
 
 ### Installation
 
@@ -69,15 +70,14 @@ git clone https://github.com/bryce-evans/main-website.git
 cd main-website
 ```
 
-2. Initialize and checkout submodules:
+2. Initialize submodules at the commits recorded by this repository:
 ```bash
 git submodule update --init --recursive
-git submodule foreach --recursive git checkout master
 ```
 
 3. Install development dependencies:
 ```bash
-npm install
+npm ci
 ```
 
 **Note on Dependencies**: This project uses npm for development tooling (linting, formatting). Dependencies are managed via:
@@ -85,28 +85,49 @@ npm install
 - `package-lock.json` - locks exact versions for reproducible installs across all environments
 - Both files are committed to version control, while `node_modules/` is gitignored
 
-The lock file ensures everyone on the team gets identical dependency versions. After a fresh clone, run `npm install` to recreate the `node_modules/` folder with the exact versions specified in `package-lock.json`.
+Use `npm ci` for reproducible installs. Do not check out a branch inside every
+submodule during setup: that can replace the revisions recorded by the parent.
+Update dependencies or submodule revisions deliberately in separate commits.
 
 ### Development Scripts
 
 ```bash
-# Format JavaScript files using js-beautify
+# Serve locally (default http://127.0.0.1:8000)
+npm run serve
+
+# Correctness linting and non-mutating formatting verification
+npm run check
+
+# Individual checks
+npm run lint
+npm run format:check
+
+# Apply formatting to website-owned JS, root HTML, and CSS
 npm run format
+# Or: npm run format:js / format:html / format:css
 ```
+
+Linting uses ESLint's recommended correctness rules without a second formatting
+style guide. Formatting uses the existing js-beautify configuration. JavaScript
+and CSS scopes are recursive under `js/` and `css/`; HTML scope is root pages only.
+Neither command traverses submodules or archived content. `format:check` exits
+nonzero when formatting differs and never writes files. The placeholder test
+command is removed; browser smoke checks remain necessary for WebGL behavior and
+page layout.
 
 ### Running Locally
 
 You need to serve the site through a web server (not just opening `index.html` directly) because ES6 modules require proper MIME types and CORS headers.
 
 ```bash
-# Option 1: Python
-python3 -m http.server 8000
+npm run serve
 
-# Option 2: Node
-npx http-server
+# If port 8000 is already occupied:
+npm run serve -- 8766
 ```
 
-Then open http://localhost:8000 in your browser.
+Open the corresponding `http://127.0.0.1:<port>/` URL. The server binds only to
+localhost and serves files without a build step.
 
 ### Debug Mode
 

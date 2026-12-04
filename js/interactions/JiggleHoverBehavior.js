@@ -31,9 +31,8 @@ class JiggleHoverBehavior {
     // Filter out room/background objects (they use BackSide material)
     if (!object.material) return false;
 
-    const materials = Array.isArray(object.material)
-      ? object.material
-      : [object.material];
+    const materials = Array.isArray(object.material) ?
+      object.material : [object.material];
 
     // Room objects use BackSide rendering
     return !materials.some(mat => mat.side === THREE.BackSide);

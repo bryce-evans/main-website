@@ -1,3 +1,6 @@
-node_modules /
-  webgl - portals /
-  .git /
+node_modules/
+webgl-portals/
+resume/
+.git/
+archive/
+experiments/

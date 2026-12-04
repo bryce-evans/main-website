@@ -25,9 +25,9 @@ class SceneAct {
   /**
    * Generate a scene for the given side index
    */
-  generateScene(sideIndex, generationCount) {
+  generateScene(sideIndex) {
     switch (this.actType) {
-      case 'initial':
+      case 'initial': {
         // Use specific configuration for each side
         const config = this.sceneConfigs[sideIndex];
         if (!config) return new RandomGeometryScene({ 'size': 5 });
@@ -37,6 +37,7 @@ class SceneAct {
         } else {
           return new RandomGeometryScene(config.params);
         }
+      }
 
       case 'random':
         return new RandomGeometryScene({ 'size': 5 });
@@ -63,12 +64,12 @@ class CubePlaybook {
         min_sides: 6,
         min_unique: 6,
         sceneConfigs: [
-          { type: 'box', params: { 'size': 5, 'room_hue': 137, 'geo_hue': 80 } },  // 0: Right (Green)
-          { type: 'random', params: { 'size': 5 } },                                // 1: Left
-          { type: 'box', params: { 'size': 5, 'room_hue': 350, 'geo_hue': 53 } },   // 2: Top (Red)
-          { type: 'random', params: { 'size': 5 } },                                // 3: Bottom
-          { type: 'box', params: { 'size': 5, 'room_hue': 219, 'geo_hue': 330 } },  // 4: Front (Blue)
-          { type: 'random', params: { 'size': 5 } }                                 // 5: Back
+          { type: 'box', params: { 'size': 5, 'room_hue': 137, 'geo_hue': 80 } }, // 0: Right (Green)
+          { type: 'random', params: { 'size': 5 } }, // 1: Left
+          { type: 'box', params: { 'size': 5, 'room_hue': 350, 'geo_hue': 53 } }, // 2: Top (Red)
+          { type: 'random', params: { 'size': 5 } }, // 3: Bottom
+          { type: 'box', params: { 'size': 5, 'room_hue': 219, 'geo_hue': 330 } }, // 4: Front (Blue)
+          { type: 'random', params: { 'size': 5 } } // 5: Back
         ]
       }),
 
@@ -102,7 +103,7 @@ class CubePlaybook {
   getInitialScenes() {
     const initialAct = this.schedule[0];
     return initialAct.sceneConfigs.map((config, index) => {
-      return initialAct.generateScene(index, 0);
+      return initialAct.generateScene(index);
     });
   }
 
@@ -123,7 +124,7 @@ class CubePlaybook {
     }
 
     // Generate scene from current act
-    return this.getCurrentAct().generateScene(sideIndex, this.sidesGenerated);
+    return this.getCurrentAct().generateScene(sideIndex);
   }
 
   /**

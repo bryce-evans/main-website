@@ -19,15 +19,12 @@ class EncoderDecoderScene extends THREE.Scene {
       [0, 3, -15],
       [0, 12, 1]
     ];
-    for (var i = 0; i < l_pos.length; i++) {
+    for (let i = 0; i < l_pos.length; i++) {
       const pos = l_pos[i];
       const light = new THREE.PointLight(light_color, light_intensity);
       light.position.set(pos[0], pos[1], pos[2]);
       this.add(light);
     }
-    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
-    // directionalLight.position.set(0,-4,0);
-    // this.add( directionalLight );
     this.add(new THREE.AmbientLight(0xffffff, 0.5));
 
     // Room
@@ -44,7 +41,7 @@ class EncoderDecoderScene extends THREE.Scene {
     let sum_len = 0;
     const spacing = 0.3;
     let prev_len = 0.0;
-    for (var i = 0; i < net_size; i++) {
+    for (let i = 0; i < net_size; i++) {
       // length from center
       const depth = (net_size - 1) / 2;
 
