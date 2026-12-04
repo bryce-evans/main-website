@@ -27,10 +27,12 @@ main-website/
 │   └── scenes/               # Website scene definitions
 ├── fonts/                    # Custom fonts
 ├── icons/                    # Social media icons
+├── resume/                  # Git submodule (independent résumé site)
 ├── webgl-portals/            # Git submodule (portal framework)
 ├── why-zh.html
 ├── eulogy-for-a-cat.html
 ├── mycolor.html
+├── docs/planning.md         # Unpublished content ideas
 └── .do/                    # DigitalOcean deployment config
 ```
 
@@ -177,15 +179,48 @@ publish the library commit before deploying a parent that references it.
 
 ## Deployment
 
-Push to `prod` branch for deployment.
-See `.do/app.yaml` for the configuration.
+Push to `prod` for deployment; `.do/app.yaml` publishes the repository root after
+initializing the recorded submodule commits. There is no application build step.
+Publish submodule commits before the parent commit that references them.
 
+### Public URL contract
 
-### Clean URLs
+Keep these entry points at their current paths:
 
-The `404.html` handler provides clean URL support, automatically redirecting:
+| Public path | Source |
+| --- | --- |
+| `/` | `index.html` |
+| `/why-zh.html` | `why-zh.html` |
+| `/eulogy-for-a-cat.html` | `eulogy-for-a-cat.html` |
+| `/mycolor.html` | `mycolor.html` |
+| `/resume/` and `/resume/index.html` | Independent `resume/` submodule |
+
+The static server redirects `/resume` to `/resume/`. Asset directories and
+`webgl-portals/` also retain their URLs. Do not move root pages into a source or
+publish directory merely to tidy the tree. A future dedicated publish directory
+must explicitly include runtime submodule assets and preserve these URLs through
+copying or host redirects; it is a separate deployment migration.
+
+### Clean URL fallback
+
+When the host serves `404.html` for an unknown extensionless URL, it checks for
+the corresponding HTML file and redirects:
+
 - `/why-zh` → `/why-zh.html`
-- `/path/` → `/path/index.html`
+- `/eulogy-for-a-cat` → `/eulogy-for-a-cat.html`
+- `/mycolor` → `/mycolor.html`
+- `/path/` → `/path/index.html`, if that file exists
+
+This is a redirect, not a rewrite or SPA fallback. The host must serve the custom
+error document without first changing the requested URL. The Python development
+server does **not** install that fallback, and the app spec does not explicitly
+configure an error document; verify the host's error-document setting when
+deploying. No routing setting is changed by the organizational cleanup.
+
+For route smoke checks, load the canonical pages, follow `/resume`, check local
+asset responses, and exercise the extensionless aliases with the host's custom
+404 behavior enabled. Also check a missing extensionless path displays the
+not-found message instead of redirecting repeatedly.
 
 ## Content Planning
 

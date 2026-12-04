@@ -5,6 +5,9 @@ static_sites:
   git:
     branch: prod
     repo_clone_url: https://github.com/bryce-evans/main-website.git
+  # Preserve public HTML URLs and the resume/framework submodule paths.
+  # The repository is the publish root; there is intentionally no bundle.
   source_dir: /
   output_dir: /
+  # Deploy the submodule commits recorded by the parent, not branch tips.
   build_command: git submodule update --init --recursive
