@@ -124,57 +124,8 @@ The `404.html` handler provides clean URL support, automatically redirecting:
 - `/why-zh` → `/why-zh.html`
 - `/path/` → `/path/index.html`
 
----
+## Content Planning
 
-## Future Work / Planning Notes
-
-### Things to Include
-- bryce.me
-- bryce.photo
-- GitHub profile
-- Resume
-- Companies?
-- Projects?
-- Other interests?
-
-### Professional Focus Areas
-- Vision?
-- ML?
-- Graphics?
-- Education
-
-**Question**: Where to put resume?
-
-### Section Layout Ideas
-
-**Option 1:**
-1. Splash
-2. (color) Professional
-3. More background and projects
-4. (color) Personal
-5. More background and specific projects
-6. (footer) Links
-
-**Option 2:**
-1. Splash
-2. (color) Professional
-3. Photography
-4. (color) Background and history (education, projects)
-5. TBD
-6. (footer) Links
-
-### Links to Include
-- bryce.me
-- bryce.photo
-- GitHub: bryce-evans
-
-### Resources & References
-
-**Fonts:**
-- [Geometos Neue](https://www.fontspring.com/fonts/graphite/geometos-neue)
-
-**Inspiration:**
-- [CodePen Reference](https://codepen.io/enbee81/full/yLyrmyg)
-
-**Background Texture:**
-- [Unsplash Image](https://images.unsplash.com/photo-1601662528567-526cd06f6582?ixid=MnwxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8&ixlib=rb-1.2.1&auto=format&fit=crop&w=3716&q=80)
+Unpublished portfolio copy, layout ideas, and design references live in
+[docs/planning.md](docs/planning.md). The landing page contains only live content;
+the previous hidden layouts remain available in Git history.
