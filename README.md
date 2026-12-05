@@ -3,7 +3,7 @@
 Main website for [bryce.me](https://bryce.me) - a personal portfolio website featuring an interactive WebGL portal cube and information about my work in computer vision, photography, and graphics.
 
 - **Interactive 3D Portal Cube**: Built with Three.js and the custom [webgl-portals](https://github.com/bryce-evans/webgl-portals) framework
-- **Hover Interactions**: Cubes bounce; cones twist; polyhedra tumble; toruses wobble with springy squash-and-stretch
+- **Hover Interactions**: Cubes bounce; cones twist; polyhedra tumble; toruses ripple around their ring with a vertex shader
 - **Responsive Design**: Works on desktop and mobile devices
 
 
@@ -139,23 +139,41 @@ Press `D` to toggle debug mode, which allows you to view individual portal scene
 
 ### Shape Interactions
 
-Move the pointer onto a procedural shape inside a portal to kick off its animation.
-Moving across it adds energy, capped so the motion stays bounded:
+Move the pointer across a procedural shape inside a portal to animate it.
+Motion stays bounded, and shapes other than toruses also get a kick on hover entry:
 
 - **Cubes:** the original breathing bounce.
 - **Cones:** a twisting, tipping wobble.
 - **Dodecahedra:** a gentle turn with a subtle pulse.
 - **Icosahedra:** a multi-axis tumble.
 - **Tetrahedra:** a stronger rocking motion with squash-and-stretch.
-- **Toruses:** a tilting, rolling wobble.
+- **Toruses:** mouse movement indents the ring at the pointer's local hit angle,
+  launching a pair of inward/outward ripples in opposite directions (one circuit
+  every 2.5 seconds). Hover entry alone does not trigger a wave. Impulse strength
+  follows mouse speed, measured as normalized canvas distance per second: slow
+  strokes make gentle ripples, fast flicks make stronger ones, with a bounded
+  maximum and no minimum-strength kick. Event frequency does not affect strength.
+  New pokes are spaced at least 200 ms apart; faster movement during that interval
+  can smoothly strengthen the latest wave without restarting it.
+  Eight reusable wave slots overlap independently; a ninth poke replaces the oldest.
+  Strength follows a critically damped ramp over roughly 200 ms, starting with
+  zero displacement and velocity instead of snapping to a new pose. Materials are
+  prepared before the first render, so first contact does not switch shading.
+  Waves decay with a two-second half-life and settle completely after eight seconds.
+  Smooth shading and shader-adjusted normals give a soft surface while the object's
+  rotation and scale stay fixed. Combined displacement saturates
+  below 95% of the smaller of the tube radius and inner-hole radius, preventing
+  inversion when waves overlap. Picking follows the deformed surface; an idle
+  pointer never generates new pokes, but existing waves continue to decay.
 
-Animations decay back to each shape's original rotation and scale. Room walls are
-excluded, and newly generated procedural scenes use the same interactions.
+Animations decay back to each shape's original surface, rotation, and scale. Room
+walls are excluded, and newly generated procedural scenes use the same interactions.
 The combined Cornell-box model is left unchanged rather than animating its walls.
 
-Motion profiles and decay live in `js/interactions/JiggleHoverBehavior.js`;
-pointer entry and movement are dispatched by
-`js/interactions/PortalHoverManager.js`.
+Motion profiles and decay live in `js/interactions/JiggleHoverBehavior.js`.
+`js/interactions/TorusRipple.js` owns the fixed wave pool, vertex shader, and
+deformed picking surface. `js/interactions/PortalHoverManager.js` dispatches pointer
+entry and movement with object-local hit coordinates.
 
 `js/main.js` is the page's only startup module. It owns page layout and events;
 `MainPortalCube` owns camera framing and rendering. Scene modules explicitly

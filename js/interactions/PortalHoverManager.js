@@ -16,10 +16,12 @@ class PortalHoverManager {
     this.mousePosition = { x: -100000, y: -100000 };
     this.previousMousePosition = { x: -100000, y: -100000 };
     this.mouseHasEntered = false;
+    this.previousMouseTime = 0;
 
     this.hoveredObject = null;
     this.previousHovered = null;
     this.hoveredPortal = null;
+    this.hoveredPoint = new THREE.Vector3();
 
     this.clock = new THREE.Clock();
 
@@ -41,7 +43,9 @@ class PortalHoverManager {
   onMouseMove(event) {
     const rect = this.renderer.domElement.getBoundingClientRect();
 
-    // Mark that mouse has entered the canvas
+    const hadMousePosition = this.mouseHasEntered;
+    const elapsed = (event.timeStamp - this.previousMouseTime) / 1000;
+    this.previousMouseTime = event.timeStamp;
     this.mouseHasEntered = true;
 
     // Store previous position
@@ -56,15 +60,20 @@ class PortalHoverManager {
     const dx = this.mousePosition.x - this.previousMousePosition.x;
     const dy = this.mousePosition.y - this.previousMousePosition.y;
     const mouseMoveAmount = Math.sqrt(dx * dx + dy * dy);
+    // Normalize by event time, not frame rate or the number of mouse events.
+    const mouseSpeed = hadMousePosition && elapsed > 0 ? mouseMoveAmount / elapsed : 0;
 
     // Pick at the new pointer position, not the object from the previous frame.
-    this.pick();
+    this.pick(true);
 
     // Delegate hover handling to the object's scene if it has handleHover method
-    if (this.hoveredObject && mouseMoveAmount > 0.001 && mouseMoveAmount < 100) {
+    const isTorus = this.hoveredObject?.geometry?.type === 'TorusGeometry';
+    const hasMovement = isTorus ? mouseSpeed > 0 :
+      mouseMoveAmount > 0.001 && mouseMoveAmount < 100;
+    if (this.hoveredObject && (isTorus || this.hoveredObject === this.previousHovered) && hasMovement) {
       const objectScene = this.findSceneForObject(this.hoveredObject);
       if (objectScene && typeof objectScene.handleHover === 'function') {
-        objectScene.handleHover(this.hoveredObject, mouseMoveAmount);
+        objectScene.handleHover(this.hoveredObject, mouseMoveAmount, this.hoveredPoint, mouseSpeed);
       }
     }
   }
@@ -110,7 +119,7 @@ class PortalHoverManager {
     }
   }
 
-  pick() {
+  pick(notifyEntry = false) {
     this.previousHovered = this.hoveredObject;
     this.hoveredObject = null;
     this.hoveredPortal = null;
@@ -137,15 +146,19 @@ class PortalHoverManager {
       } else {
         // Found a non-portal object (object inside portal or in main scene)
         this.hoveredObject = hitObject;
+        this.hoveredPoint.copy(intersects[0].point);
+        hitObject.worldToLocal(this.hoveredPoint);
         break;
       }
     }
 
-    // A single entrance gives a visible kick, even if the pointer then stops.
-    if (this.hoveredObject && this.hoveredObject !== this.previousHovered) {
+    // Toruses only respond to measured movement above, never an entry-only kick.
+    // Frame picking must not feed waves back into a stationary pointer.
+    if (notifyEntry && this.hoveredObject && this.hoveredObject !== this.previousHovered &&
+      this.hoveredObject.geometry?.type !== 'TorusGeometry') {
       const objectScene = this.findSceneForObject(this.hoveredObject);
       if (objectScene && typeof objectScene.handleHover === 'function') {
-        objectScene.handleHover(this.hoveredObject, 0.8);
+        objectScene.handleHover(this.hoveredObject, 0.8, this.hoveredPoint);
       }
     }
   }

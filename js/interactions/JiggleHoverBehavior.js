@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TorusRipple } from './TorusRipple.js';
 
 // Rotation amplitudes and squash/stretch for each procedural shape.
 const shapeMotions = {
@@ -6,7 +7,6 @@ const shapeMotions = {
   DodecahedronGeometry: { x: 1, y: 3, z: 0.5, stretch: 0.25 },
   IcosahedronGeometry: { x: 2.5, y: 2, z: 1.5, stretch: 0.35 },
   TetrahedronGeometry: { x: 2, y: 1, z: 3, stretch: 0.7 },
-  TorusGeometry: { x: 3.5, y: 0.5, z: 2, stretch: 0.5 },
 };
 
 /**
@@ -47,8 +47,14 @@ class JiggleHoverBehavior {
     }
   }
 
-  increaseJiggle(object, amount) {
+  increaseJiggle(object, amount, point, mouseSpeed = 0) {
     if (!this.isInnerGeometry(object)) return;
+    if (object.geometry.type === 'TorusGeometry') {
+      if (!point || mouseSpeed <= 0) return;
+      if (!object._torusRipple) object._torusRipple = new TorusRipple(object);
+      object._torusRipple.poke(point, mouseSpeed);
+      return;
+    }
 
     this.initializeJiggle(object);
 
@@ -66,7 +72,13 @@ class JiggleHoverBehavior {
 
   updateAnimations(deltaTime) {
     this.scene.traverse((obj) => {
-      if (obj._jiggle !== undefined) {
+      // Prepare torus shading before its first render, not on first contact.
+      if (!obj._torusRipple && obj.geometry?.type === 'TorusGeometry' && this.isInnerGeometry(obj)) {
+        obj._torusRipple = new TorusRipple(obj);
+      }
+      if (obj._torusRipple) {
+        obj._torusRipple.update(deltaTime);
+      } else if (obj._jiggle !== undefined) {
         this.applyJiggleAnimation(obj, deltaTime);
       }
     });

@@ -8,8 +8,8 @@ class RandomGeometryScene extends GeometryScene {
     this.jiggleBehavior = new JiggleHoverBehavior(this);
   }
 
-  handleHover(object, mouseMoveAmount) {
-    this.jiggleBehavior.increaseJiggle(object, mouseMoveAmount);
+  handleHover(object, mouseMoveAmount, point, mouseSpeed) {
+    this.jiggleBehavior.increaseJiggle(object, mouseMoveAmount, point, mouseSpeed);
   }
 
   updateAnimations(deltaTime) {
