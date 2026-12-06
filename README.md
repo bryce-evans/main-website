@@ -223,6 +223,14 @@ publish directory merely to tidy the tree. A future dedicated publish directory
 must explicitly include runtime submodule assets and preserve these URLs through
 copying or host redirects; it is a separate deployment migration.
 
+The resume's `website-deployment` branch integrates updates from `origin/main` and
+`origin/master`. Preserve its website-specific `<base href="/resume/">` and the existing
+`.home-link` anchor's `href="/"` when merging upstream changes; upstream's `href="./"`
+would return to the resume rather than the website root. Keep the upstream
+`<span>Home</span>` markup for its animated harpoon underline. The Home link returns
+to this site's root on both localhost and production, without relying on browser
+history or a referrer. Upstream styles hide it in print.
+
 ### Clean URL fallback
 
 When the host serves `404.html` for an unknown extensionless URL, it checks for
