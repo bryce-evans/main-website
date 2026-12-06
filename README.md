@@ -148,9 +148,13 @@ Motion stays bounded, and shapes other than toruses also get a kick on hover ent
 - **Icosahedra:** a multi-axis tumble.
 - **Tetrahedra:** a stronger rocking motion with squash-and-stretch.
 - **Toruses:** mouse movement indents the ring at the pointer's local hit angle,
-  launching a pair of inward/outward ripples in opposite directions (one circuit
-  every 2.5 seconds). Hover entry alone does not trigger a wave. Impulse strength
-  follows mouse speed, measured as normalized canvas distance per second: slow
+  launching a pair of inward/outward ripples in opposite directions (nominally one
+  circuit every 2.5 seconds). Each poke randomly makes one direction 5–15% faster
+  and the other equally slower, with a 40–60% share of the impulse in either
+  direction. Total impulse strength is preserved. These choices stay fixed for the
+  wave's lifetime: meeting points drift between laps without frame-to-frame jitter.
+  Hover entry alone does not trigger a wave. Impulse strength follows mouse speed,
+  measured as normalized canvas distance per second: slow
   strokes make gentle ripples, fast flicks make stronger ones, with a bounded
   maximum and no minimum-strength kick. Event frequency does not affect strength.
   New pokes are spaced at least 200 ms apart; faster movement during that interval

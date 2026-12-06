@@ -10,6 +10,8 @@ const responseRate = 14;
 class TorusRipple {
   constructor(object) {
     this.waves = Array.from({ length: waveCount }, () => new THREE.Vector3());
+    // Clockwise speed, counterclockwise speed, and clockwise energy share.
+    this.directions = Array.from({ length: waveCount }, () => new THREE.Vector3(1, 1, 0.5));
     this.ages = new Float64Array(waveCount);
     this.strengths = new Float64Array(waveCount);
     this.smoothedStrengths = new Float64Array(waveCount);
@@ -30,6 +32,7 @@ class TorusRipple {
     geometry.boundingBox.expandByScalar(this.limit);
     const uniforms = {
       torusWaves: { value: this.waves },
+      torusDirections: { value: this.directions },
       torusLimit: { value: this.limit },
     };
     const prepareMaterial = (source) => {
@@ -39,6 +42,7 @@ class TorusRipple {
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = `
 uniform vec3 torusWaves[${waveCount}];
+uniform vec3 torusDirections[${waveCount}];
 uniform float torusLimit;
 // Return displacement and its derivative with respect to the major-ring angle.
 vec2 torusPacket(float angle) {
@@ -55,9 +59,10 @@ vec2 torusWave = vec2(0.0);
 for (int i = 0; i < ${waveCount}; i++) {
   vec3 wave = torusWaves[i];
   if (wave.z != 0.0) {
-    torusWave -= 0.5 * wave.z * (
-      torusPacket(torusAngle - wave.x - wave.y) +
-      torusPacket(torusAngle - wave.x + wave.y));
+    vec3 direction = torusDirections[i];
+    torusWave -= wave.z * (
+      direction.z * torusPacket(torusAngle - wave.x - wave.y * direction.x) +
+      (1.0 - direction.z) * torusPacket(torusAngle - wave.x + wave.y * direction.y));
   }
 }
 // Smooth saturation preserves a positive tube radius and an open central hole.
@@ -130,6 +135,14 @@ transformed += normal * torusDisplacement;
     const index = this.nextWave;
     this.nextWave = (index + 1) % waveCount;
     this.waves[index].set(Math.atan2(point.y, point.x), 0, 0);
+    // Sample once per poke, never per frame: asymmetry without jitter.
+    // Keep a small speed split so a poke cannot accidentally remain symmetric.
+    const speedBias = (0.05 + Math.random() * 0.1) * (Math.random() < 0.5 ? -1 : 1);
+    this.directions[index].set(
+      1 + speedBias,
+      1 - speedBias,
+      0.4 + Math.random() * 0.2,
+    );
     this.ages[index] = 0;
     this.strengths[index] = strength;
     this.smoothedStrengths[index] = 0;
@@ -170,13 +183,15 @@ transformed += normal * torusDisplacement;
 
   displacementAt(angle) {
     let displacement = 0;
-    for (const wave of this.waves) {
+    for (let i = 0; i < waveCount; i++) {
+      const wave = this.waves[i];
       if (wave.z === 0) continue;
-      const forward = angle - wave.x - wave.y;
-      const backward = angle - wave.x + wave.y;
-      displacement -= 0.5 * wave.z * (
-        Math.cos(2 * forward) * Math.exp(2 * (Math.cos(forward) - 1)) +
-        Math.cos(2 * backward) * Math.exp(2 * (Math.cos(backward) - 1)));
+      const direction = this.directions[i];
+      const forward = angle - wave.x - wave.y * direction.x;
+      const backward = angle - wave.x + wave.y * direction.y;
+      displacement -= wave.z * (
+        direction.z * Math.cos(2 * forward) * Math.exp(2 * (Math.cos(forward) - 1)) +
+        (1 - direction.z) * Math.cos(2 * backward) * Math.exp(2 * (Math.cos(backward) - 1)));
     }
     return displacement / Math.sqrt(1 + Math.pow(displacement / this.limit, 2));
   }
