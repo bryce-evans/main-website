@@ -205,6 +205,17 @@ Push to `prod` for deployment; `.do/app.yaml` publishes the repository root afte
 initializing the recorded submodule commits. There is no application build step.
 Publish submodule commits before the parent commit that references them.
 
+Before advancing `prod`, publish each changed submodule's pinned commit. The
+website-specific framework and resume commits are published on their respective
+`website-deployment` branches. A parent push does not publish submodule commits.
+Commit updated submodule pointers in this repository, then push the parent.
+
+For a deployment preflight, clone the intended parent revision into a temporary
+directory and run `git submodule update --init --recursive` there. This checks
+that GitHub can supply every pinned commit, including nested dependencies.
+An unpublished framework commit caused the December 2026 deployment failure;
+rebuilding or clearing a cache cannot make a local-only commit available.
+
 ### Public URL contract
 
 Keep these entry points at their current paths:
