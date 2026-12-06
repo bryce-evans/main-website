@@ -32,6 +32,20 @@ main-website/
 └── .do/                    # DigitalOcean deployment config
 ```
 
+## Link previews
+
+The homepage declares Open Graph and Twitter large-image card metadata in
+`index.html`. Both use `https://bryce.me/images/home-cube-preview.jpg`, a
+1200×630 JPEG captured from the live homepage cube on its paper background.
+The cube is centered with padding so the complete shape also fits a square
+center crop. Crawlers can read the metadata and image without running WebGL.
+
+When replacing the image, preserve its dimensions or update the metadata,
+check the framing, and use a new filename to avoid stale image caches.
+Existing shared links may retain cached previews until their service refreshes
+them. Deployment is configured for `prod` in `.do/app.yaml`; pushing only to
+`main` does not deploy the preview.
+
 ## Getting Started
 
 ### Prerequisites
