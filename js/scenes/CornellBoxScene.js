@@ -1,28 +1,127 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../../webgl-portals/modules/three.js/examples/jsm/loaders/GLTFLoader.js';
+import { Line2 } from '../../webgl-portals/modules/three.js/examples/jsm/lines/Line2.js';
+import { LineGeometry } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineMaterial.js';
+import { generateLightPaths } from '../interactions/CornellLightPaths.js';
+
+let cornellAsset;
 
 class CornellBoxScene extends THREE.Scene {
   constructor(options = {}) {
     super(options);
     this.size = options.size || 5;
+    this.paths = [];
+    this.activePath = null;
+    this.projectedPoint = new THREE.Vector3();
+    this.endpointRaycaster = new THREE.Raycaster();
+    this.portalHits = [];
+
+    const geometry = new LineGeometry().setPositions(new Float32Array(18));
+    geometry.instanceCount = 0;
+    this.pathLine = new Line2(geometry, new LineMaterial({
+      color: 0xffefa0,
+      linewidth: 0.06,
+      worldUnits: true,
+      depthTest: true,
+      depthWrite: false,
+      toneMapped: false
+    }));
+    // Complementary depth tests split the same path at the actual room depth.
+    this.occludedPathLine = new Line2(geometry, this.pathLine.material.clone());
+    this.occludedPathLine.material.depthFunc = THREE.GreaterDepth;
+    this.occludedPathLine.material.dashed = true;
+    this.occludedPathLine.material.dashSize = 0.18;
+    this.occludedPathLine.material.gapSize = 0.14;
+    this.pathLine.computeLineDistances();
+    for (const line of [this.pathLine, this.occludedPathLine]) {
+      line.frustumCulled = false;
+      line.renderOrder = 10;
+      line.visible = false;
+      line.raycast = () => {};
+    }
+    this.endpoint = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffefa0, depthTest: false, depthWrite: false, toneMapped: false }));
+    this.endpoint.renderOrder = 11;
+    this.endpoint.visible = false;
+    this.endpoint.raycast = () => {};
+    this.add(this.pathLine, this.occludedPathLine, this.endpoint);
 
     this.init();
   }
 
-  init() {
-    // Load the Cornell Box model
-    const loader = new GLTFLoader();
+  async init() {
+    // Share the immutable model geometry, texture, and 200 paths across faces.
+    if (!cornellAsset) {
+      cornellAsset = new GLTFLoader().loadAsync(
+        new URL('../../webgl-portals/examples/rsc/models/cornell-box.glb', import.meta.url).href
+      ).then(gltf => ({ model: gltf.scene, paths: generateLightPaths(gltf.scene) }));
+    }
+    try {
+      const { model, paths } = await cornellAsset;
+      this.add(model.clone(true));
+      this.paths = paths;
+      this.updateMatrixWorld(true);
+    } catch (error) {
+      console.error('Error preparing Cornell Box:', error);
+    }
+  }
 
-    loader.load(
-      '../../webgl-portals/examples/rsc/models/cornell-box.glb',
-      (gltf) => {
-        this.add(gltf.scene);
-      },
-      undefined,
-      (error) => {
-        console.error('Error loading Cornell Box model:', error);
+  updatePointerHover(mouse, camera, portal) {
+    let nearest = null;
+    let distance = Infinity;
+    for (const path of this.paths) {
+      this.projectedPoint.copy(path.points[path.points.length - 1]).project(camera);
+      if (this.projectedPoint.z < -1 || this.projectedPoint.z > 1) continue;
+      const dx = (this.projectedPoint.x - mouse.x) * (camera.right - camera.left);
+      const dy = (this.projectedPoint.y - mouse.y) * (camera.top - camera.bottom);
+      const candidateDistance = dx * dx + dy * dy;
+      if (candidateDistance >= distance) continue;
+      // Keep the endpoint inside the hovered face, not clipped by its edge.
+      this.endpointRaycaster.setFromCamera(this.projectedPoint, camera);
+      this.portalHits.length = 0;
+      this.endpointRaycaster.intersectObject(portal, false, this.portalHits);
+      if (!this.portalHits.length) continue;
+      distance = candidateDistance;
+      nearest = path;
+    }
+    if (!nearest) {
+      this.clearPointerHover();
+      return null;
+    }
+    if (nearest !== this.activePath) {
+      const geometry = this.pathLine.geometry;
+      const start = geometry.getAttribute('instanceStart');
+      const end = geometry.getAttribute('instanceEnd');
+      const distanceStart = geometry.getAttribute('instanceDistanceStart');
+      const distanceEnd = geometry.getAttribute('instanceDistanceEnd');
+      let distance = 0;
+      for (let index = 0; index < nearest.points.length - 1; index++) {
+        const a = nearest.points[index];
+        const b = nearest.points[index + 1];
+        start.setXYZ(index, a.x, a.y, a.z);
+        end.setXYZ(index, b.x, b.y, b.z);
+        distanceStart.setX(index, distance);
+        distance += a.distanceTo(b);
+        distanceEnd.setX(index, distance);
       }
-    );
+      start.data.needsUpdate = true;
+      distanceStart.data.needsUpdate = true;
+      geometry.instanceCount = nearest.points.length - 1;
+      this.endpoint.position.copy(nearest.points[nearest.points.length - 1]);
+      this.activePath = nearest;
+    }
+    this.pathLine.visible = true;
+    this.occludedPathLine.visible = true;
+    this.endpoint.visible = true;
+    return nearest;
+  }
+
+  clearPointerHover() {
+    this.pathLine.visible = false;
+    this.occludedPathLine.visible = false;
+    this.endpoint.visible = false;
+    this.activePath = null;
   }
 }
 

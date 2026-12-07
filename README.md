@@ -172,7 +172,7 @@ Motion stays bounded, and shapes other than toruses also get a kick on hover ent
 
 Animations decay back to each shape's original surface, rotation, and scale. Room
 walls are excluded, and newly generated procedural scenes use the same interactions.
-The combined Cornell-box model is left unchanged rather than animating its walls.
+The Cornell-box model stays rigid; its light-path interaction is described below.
 
 Motion profiles and decay live in `js/interactions/JiggleHoverBehavior.js`.
 `js/interactions/TorusRipple.js` owns the fixed wave pool, vertex shader, and
@@ -184,6 +184,31 @@ entry and movement with object-local hit coordinates.
 import `three` rather than relying on a page-created global. For console
 inspection, `window.cube_scene` exposes the running controller.
 
+### Cornell light paths
+
+Hover a Cornell portal to reveal the precomputed path whose final point is closest
+to the pointer in screen space. A pale-yellow line shows 2–4 bounces (3–5 segments),
+with a final-point marker and a side annotation containing a **16×16 CSS-pixel**
+color swatch and RGB values in white text on black. The swatch samples the baked
+texture at the final ray hit, without accumulated bounce tint or brightness
+normalization. Leaving the portal clears the overlay. Visible path sections are
+solid; sections occluded by room geometry are dashed using complementary depth
+tests. Both passes remain clipped to the Cornell portal face.
+
+`js/interactions/CornellLightPaths.js` generates **200 paths** once after the model
+loads, shared across Cornell scenes. Each begins at a different point within the
+square ceiling light. Rays intersect the actual walls and blocks; paths escaping
+the open front before completion are discarded. Sampling mixes cosine-weighted
+diffuse directions with broad Phong-style reflection lobes. The model has a baked
+emissive atlas, not separate Phong materials: the bounce directions are illustrative,
+while the annotation reports the endpoint's original sRGB texture sample.
+
+For an immediate local demo, run `npm run serve -- 8766` and open
+**http://127.0.0.1:8766/?scene=cornell**. This view shares one Cornell scene across
+all six faces, starts facing the room, and disables automatic scene replacement.
+Hover to explore paths; drag to orbit. The URL without `?scene=cornell` retains the
+normal playbook, with the same hover interaction when Cornell scenes appear.
+
 ### Portal dependency boundary
 
 The website owns scene sequencing and hover behavior. Its
@@ -192,7 +217,7 @@ and adds the same hover hooks as the box scene. The framework never imports
 website modules.
 
 Intentional submodule dependencies are `CubePortalLayout`, the generic random
-scene, Three.js (including OrbitControls and GLTFLoader), jQuery, and the Cornell
+scene, Three.js (including OrbitControls, GLTFLoader, and wide-line helpers), jQuery, and the Cornell
 box model in `webgl-portals/examples/rsc/models/`. These example assets are runtime
 dependencies, not disposable demos. Keep the single `three` import-map identity.
 Commit library changes inside `webgl-portals/` before updating the parent pointer;

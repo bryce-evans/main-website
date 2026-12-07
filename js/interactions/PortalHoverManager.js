@@ -22,6 +22,10 @@ class PortalHoverManager {
     this.previousHovered = null;
     this.hoveredPortal = null;
     this.hoveredPoint = new THREE.Vector3();
+    this.hoveredScene = null;
+    this.annotation = null;
+    this.annotationPath = null;
+    this.annotationPoint = new THREE.Vector3();
 
     this.clock = new THREE.Clock();
 
@@ -152,6 +156,8 @@ class PortalHoverManager {
       }
     }
 
+    this.updateSceneHover(this.hoveredPortal?.material.scene);
+
     // Toruses only respond to measured movement above, never an entry-only kick.
     // Frame picking must not feed waves back into a stationary pointer.
     if (notifyEntry && this.hoveredObject && this.hoveredObject !== this.previousHovered &&
@@ -163,6 +169,45 @@ class PortalHoverManager {
     }
   }
 
+  updateSceneHover(scene) {
+    const nextScene = typeof scene?.updatePointerHover === 'function' ? scene : null;
+    if (this.hoveredScene && this.hoveredScene !== nextScene) {
+      this.hoveredScene.clearPointerHover();
+    }
+    this.hoveredScene = nextScene;
+    const path = nextScene?.updatePointerHover(this.mousePosition, this.camera, this.hoveredPortal);
+    if (!path) {
+      if (this.annotation) this.annotation.hidden = true;
+      this.annotationPath = null;
+      return;
+    }
+
+    if (!this.annotation) {
+      this.annotation = document.createElement('div');
+      this.annotation.className = 'cornell-path-annotation';
+      this.annotation.innerHTML = '<span class="cornell-path-swatch"></span><span class="cornell-path-caption"></span>';
+      this.swatch = this.annotation.querySelector('.cornell-path-swatch');
+      this.caption = this.annotation.querySelector('.cornell-path-caption');
+      this.renderer.domElement.parentElement.appendChild(this.annotation);
+    }
+    this.annotation.hidden = false;
+    if (path !== this.annotationPath) {
+      this.swatch.style.backgroundColor = path.rgb;
+      this.caption.textContent = path.rgb.toUpperCase();
+      this.annotation.title = 'Sampled surface color at the final ray hit';
+      this.annotationPath = path;
+    }
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.annotationPoint.copy(path.points[path.points.length - 1]).project(this.camera);
+    const x = rect.left + (this.annotationPoint.x + 1) * rect.width / 2;
+    const y = rect.top + (1 - this.annotationPoint.y) * rect.height / 2;
+    const width = this.annotation.offsetWidth;
+    const height = this.annotation.offsetHeight;
+    const left = x + 18 + width < window.innerWidth - 8 ? x + 18 : x - width - 18;
+    this.annotation.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+    this.annotation.style.top = `${Math.max(8, Math.min(y - height / 2, window.innerHeight - height - 8))}px`;
+  }
+
   clearHover() {
     // Move mouse position off-screen
     this.mousePosition.x = -100000;
@@ -172,6 +217,7 @@ class PortalHoverManager {
     this.hoveredObject = null;
     this.previousHovered = null;
     this.hoveredPortal = null;
+    this.updateSceneHover(null);
   }
 
   getHoveredObject() {

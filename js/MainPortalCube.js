@@ -21,6 +21,7 @@ class MainPortalCube {
     target = target || document.body;
     const width = target.offsetWidth;
     const height = target.offsetHeight;
+    this.cornellDemo = new URLSearchParams(window.location.search).get('scene') === 'cornell';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setClearColor(0xffffff, 0);
@@ -42,6 +43,7 @@ class MainPortalCube {
 
     // Compensate for initial turn
     camera.position.set(8.6, 5.3, 12.2);
+    if (this.cornellDemo) camera.position.set(1.5, 1, 18);
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 
@@ -74,7 +76,12 @@ class MainPortalCube {
     this.playbook = new CubePlaybook();
 
     // Get initial scenes from playbook
-    const cube_scenes = this.playbook.getInitialScenes();
+    if (this.cornellDemo) {
+      this.playbook.currentActIndex = this.playbook.schedule.findIndex(act => act.actType === 'cornell');
+    }
+    const cube_scenes = this.cornellDemo ?
+      Array(6).fill(this.playbook.getCurrentAct().generateScene(0)) :
+      this.playbook.getInitialScenes();
 
     const portal_render_resolution = 1024 * window.devicePixelRatio;
     const portal_cube = new CubePortalLayout(cube_scenes, camera, this.renderer, { size: 10, resolution_width: portal_render_resolution, resolution_height: portal_render_resolution, debug_height: 256, debug_width: 256 });
@@ -164,9 +171,11 @@ class MainPortalCube {
     }
 
     // Delay scene swapping until after initial rotation animation
-    setTimeout(() => {
-      setInterval(this.swapScenes.bind(this), 500);
-    }, turn_time);
+    if (!this.cornellDemo) {
+      setTimeout(() => {
+        setInterval(this.swapScenes.bind(this), 500);
+      }, turn_time);
+    }
 
     // Used to rotate the cube automatically.
     const distance = Math.sqrt(camera.position.x * camera.position.x + camera.position.z * camera.position.z);
@@ -194,7 +203,7 @@ class MainPortalCube {
         renderer.render(scene, camera);
       }
 
-      if (time_ms - start_time < turn_time) {
+      if (!self.cornellDemo && time_ms - start_time < turn_time) {
         console.log(time_ms);
         time_ms = Math.max(0, time_ms - start_time);
 
