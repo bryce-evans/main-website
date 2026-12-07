@@ -129,11 +129,9 @@ if (diffuseColor.a <= 0.0) discard;
     geometry.boundingBox.expandByScalar(2 * Math.hypot(radius, height));
     geometry.computeBoundingSphere();
     geometry.boundingSphere.radius += 2 * Math.hypot(radius, height);
-    geometry.addEventListener('dispose', () => {
-      this.wireframe.geometry.dispose();
-      this.wireframe.material.dispose();
-      this.materials.forEach(material => material.dispose());
-    });
+    // The scene owns current materials and the overlay. Only the hidden source
+    // used by the picking proxy follows the replacement geometry's lifetime.
+    geometry.addEventListener('dispose', () => source.dispose());
   }
 
   setHovered(faceIndex = null) {

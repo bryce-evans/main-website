@@ -11,6 +11,8 @@ class CornellBoxScene extends THREE.Scene {
   constructor(options = {}) {
     super(options);
     this.size = options.size || 5;
+    this.isReady = false;
+    this.disposed = false;
     this.paths = [];
     this.activePath = null;
     this.projectedPoint = new THREE.Vector3();
@@ -73,9 +75,11 @@ class CornellBoxScene extends THREE.Scene {
     }
     try {
       const { model, paths } = await cornellAsset;
+      if (this.disposed) return;
       this.add(model.clone(true));
       this.paths = paths;
       this.updateMatrixWorld(true);
+      this.isReady = true;
     } catch (error) {
       console.error('Error preparing Cornell Box:', error);
     }
@@ -136,6 +140,21 @@ class CornellBoxScene extends THREE.Scene {
     this.occludedPathLine.visible = false;
     this.endpoint.visible = false;
     this.activePath = null;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.isReady = false;
+    this.clearPointerHover();
+    this.paths = [];
+    this.portalHits.length = 0;
+    // Both lines share one geometry; the cached model and paths are borrowed.
+    this.pathLine.geometry.dispose();
+    this.pathLine.material.dispose();
+    this.occludedPathLine.material.dispose();
+    this.endpoint.geometry.dispose();
+    this.endpoint.material.dispose();
   }
 }
 

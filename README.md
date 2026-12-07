@@ -225,11 +225,60 @@ entry and movement with object-local hit coordinates.
 import `three` rather than relying on a page-created global. For console
 inspection, `window.cube_scene` exposes the running controller.
 
+### Mobile gesture recovery and scene lifetime
+
+`OrbitGestureRecovery` tracks gestures independently of OrbitControls. Unexpected
+pointer-capture loss, a release outside the canvas, or an interrupted gesture on
+window blur/page hide cancels the pending tap and replaces the controls instance,
+preserving the camera position and orbit target. Remaining events from the
+cancelled gesture are ignored. Normal pointer release and multi-touch completion
+do not rebuild controls; the render loop always updates the current instance.
+This prevents stale touch IDs from disabling rotation while animation continues.
+
+Scene replacement calls `dispose()` on retired content. Procedural scenes release
+their generated geometry/materials, including interaction overlays and picking
+proxies; caller-supplied box objects remain borrowed. Cornell scenes release only
+their own light-path overlays and endpoint marker, not the shared model assets.
+A retired Cornell scene cannot attach its model after an asynchronous load.
+The knot's geometry and environment map also stay shared. These ownership rules
+keep GPU allocations bounded during repeated rotations and scene changes.
+
+### Portal scene progression
+
+`CubePlaybook` owns the sequence: opening colored boxes and procedural shapes →
+procedural shapes only → Cornell boxes → procedural shapes plus metallic knots.
+The last two acts repeat. Scenes change only after their portal face turns away.
+
+Every Cornell act requires the main room view first: `firstSide: 4` selects the
+cube's +Z portal, looking into the room's open front. The other five faces keep
+their previous scenes until that front scene has loaded and been displayed.
+Only then can Cornell walls replace hidden faces. This gate resets on every
+return to the Cornell act; generating or loading the front alone does not open it.
+
+The two opening acts still wait for all six assigned faces to be displayed.
+Afterward, both gates for each timed act must pass:
+
+- **Cornell:** all replacements are Cornell scenes for at least **8 seconds** and
+  until at least **4 distinct faces** have displayed a loaded Cornell scene.
+- **Non-Cornell:** all replacements are procedural shapes or metallic knots for
+  at least **8 seconds** and until at least **18 replacement events** have
+  generated non-Cornell scenes. Repeated replacements of the same face count;
+  this is not a distinct-face requirement.
+
+Each timer starts when the act's first loaded scene is displayed, not when a
+hidden scene is generated. Timed acts allow repeated replacements while waiting
+for the other gate. The next replacement after both gates pass advances the act.
+Existing visible scenes are not forcibly removed; they change when turned away.
+Timers, counts, and assignment tracking reset on every act, so leftover scenes
+from an earlier cycle do not count as new displays.
+`getActInfo()` reports elapsed display time, generated replacements, and distinct
+ready faces shown.
+
 ### Metallic torus knot
 
-The random scene pool includes `js/scenes/TorusKnotScene.js` with a **1-in-7**
-chance, alongside the six procedural geometry types. This applies to the initial
-random faces and later random acts; the three fixed opening box faces stay unchanged.
+After the first complete Cornell act, the random scene pool includes
+`js/scenes/TorusKnotScene.js` with a **1-in-7** chance alongside the six procedural
+geometry types. Opening faces and the first random act never contain knots.
 Its solid background uses the geometry palette's random hue, **100% saturation,
 60% lightness**. A smooth, fully metallic `MeshStandardMaterial` reflects the
 bundled Three.js Pisa cubemap, shared across knot scenes. The knot is scaled 20%
@@ -238,15 +287,18 @@ larger and rotates slowly on all three axes using the hardcoded signed direction
 revolution per minute. Every knot uses the same page clock and initial rotation
 **(0.2, 0.35, 0.1) radians**, so even newly created scenes rotate in lockstep.
 
-The knot starts fully visible. Clicks or taps toggle between two clipping states:
-1. Remove the top half of the knot's rotating vertical bounds (**50% clipping**).
-2. Restore the complete knot (**0% clipping**).
+The knot starts fully visible. One click or tap launches a **2.8-second downward
+wave** of four thin cutout bands, bounded by **eight horizontal planes**. Each
+pair removes only the slab between its planes, preserving the metal layers
+between bands. The complete train enters above the knot, passes through it, and
+exits below; the knot is fully restored automatically, with no second click.
 
-Each transition takes **0.7 seconds**, maintaining the full-height sweep rate
-of **1.4 seconds**. The sequence repeats: **0% → 50% → 0% → 50%**. A click during
-a transition reverses its target without jumping the clipping plane. The horizontal
-plane tracks the rotating bounds so the restored knot stays fully visible;
-the interaction never targets 100% clipping.
+Band width is 4.5% of the rotation-invariant bounding diameter; center spacing is
+20%. The fixed envelope keeps the planes moving downward while the knot rotates,
+without reversing or jumping as its silhouette changes. Further clicks during a
+wave are ignored; a click after completion starts a fresh wave. The metallic
+material uses a shader cutout because ordinary multi-plane clipping cannot
+express four separate removed slabs.
 Dragging more than five CSS pixels remains an orbit gesture.
 
 ### Cornell light paths
@@ -330,6 +382,9 @@ The static server redirects `/resume` to `/resume/`. Asset directories and
 publish directory merely to tidy the tree. A future dedicated publish directory
 must explicitly include runtime submodule assets and preserve these URLs through
 copying or host redirects; it is a separate deployment migration.
+
+The homepage Resume link stays in the current tab because it is on-site.
+GitHub, LinkedIn, and Photography open new tabs because they leave the domain.
 
 The resume's `website-deployment` branch integrates updates from `origin/main` and
 `origin/master`. Preserve its website-specific `<base href="/resume/">` and the existing

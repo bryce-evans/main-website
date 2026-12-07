@@ -3,9 +3,9 @@ import { BoxGeometryScene } from './scenes/BoxGeometryScene.js';
 import { CornellBoxScene } from './scenes/CornellBoxScene.js';
 import { TorusKnotScene } from './scenes/TorusKnotScene.js';
 
-function randomScene(options) {
-  // Six geometry types plus one metallic knot, all equally likely.
-  return Math.random() < 1 / 7 ? new TorusKnotScene(options) : new RandomGeometryScene(options);
+function randomScene(options, allowKnot = false) {
+  // The metallic knot joins the six geometry types only after the Cornell act.
+  return allowKnot && Math.random() < 1 / 7 ? new TorusKnotScene(options) : new RandomGeometryScene(options);
 }
 
 /**
@@ -21,11 +21,13 @@ class SceneAct {
     // Minimum requirements (all must be satisfied to complete act)
     this.min_time = options.min_time || 0; // milliseconds
     this.min_sides = options.min_sides || 0; // number of scene generations
-    this.min_unique = options.min_unique || 0; // number of unique cube sides requested
+    this.min_unique = options.min_unique || 0; // number of loaded cube sides displayed
 
     // Configuration for scene generation
     this.sceneConfigs = options.sceneConfigs || [];
-    this.loopScenes = options.loopScenes !== false; // whether to loop through sceneConfigs
+    this.allowKnot = options.allowKnot === true;
+    this.firstSide = options.firstSide ?? null; // must be displayed before other sides can join
+    this.repeatSides = options.repeatSides === true;
   }
 
   /**
@@ -46,7 +48,7 @@ class SceneAct {
       }
 
       case 'random':
-        return randomScene({ 'size': 5 });
+        return randomScene({ 'size': 5 }, this.allowKnot);
 
       case 'cornell':
         return new CornellBoxScene({ 'size': 5 });
@@ -59,7 +61,7 @@ class SceneAct {
 
 /**
  * Generator class that manages the sequence of scene acts for the cube.
- * Progresses through acts based on time, generation count, and unique sides.
+ * Progresses when an act's display, generation, and minimum-duration gates all pass.
  */
 class CubePlaybook {
   constructor() {
@@ -87,50 +89,69 @@ class CubePlaybook {
 
       // Act 3: Cornell box scenes
       new SceneAct('cornell', {
-        min_sides: 6,
-        min_unique: 6
+        min_time: 8000,
+        min_unique: 4,
+        repeatSides: true,
+        firstSide: 4 // +Z: the open front of the Cornell room, not an exterior wall
+      }),
+
+      // Act 4: No new Cornell scenes until both the time and replacement gates pass.
+      new SceneAct('random', {
+        min_time: 8000,
+        min_sides: 18,
+        repeatSides: true,
+        allowKnot: true
       })
 
-      // After this, we'll loop between random and cornell
+      // Repeat acts 3 and 4 without growing the schedule.
     ];
 
     // Current act tracking
     this.currentActIndex = 0;
-    this.actStartTime = Date.now();
+    this.actStartTime = null; // starts with the first loaded scene displayed
 
     // Metrics for current act
     this.sidesGenerated = 0;
-    this.uniqueSidesRequested = new Set();
+    this.uniqueSidesSeen = new Set();
+    this.sideActIndices = Array(6).fill(-1);
   }
 
   /**
    * Get the initial scenes for the cube (called once at startup)
    */
   getInitialScenes() {
-    const initialAct = this.schedule[0];
-    return initialAct.sceneConfigs.map((config, index) => {
-      return initialAct.generateScene(index);
+    return this.schedule[0].sceneConfigs.map((config, index) => {
+      return this.getSceneForSide(index);
     });
   }
 
   /**
    * Get a scene for a specific side of the cube
    * @param {number} sideIndex - The index of the cube side (0-5)
-   * @returns {THREE.Scene} The generated scene
+   * @returns {THREE.Scene|null} A replacement, or null while this side waits for the act to finish
    */
   getSceneForSide(sideIndex) {
-    // Track metrics for current act
-    this.sidesGenerated++;
-    this.uniqueSidesRequested.add(sideIndex);
-
-    // Check if current act is complete
-    const currentAct = this.getCurrentAct();
-    if (this.isActComplete(currentAct)) {
+    // Evaluate the previous displays, never count this request toward completion.
+    if (this.isActComplete(this.getCurrentAct())) {
       this.moveToNextAct();
     }
+    const act = this.getCurrentAct();
+    // Opening acts keep each assignment; timed acts allow repeated replacements.
+    if (!act.repeatSides && this.sideActIndices[sideIndex] === this.currentActIndex) return null;
+    if (act.firstSide !== null && sideIndex !== act.firstSide &&
+      !this.uniqueSidesSeen.has(act.firstSide)) return null;
 
-    // Generate scene from current act
-    return this.getCurrentAct().generateScene(sideIndex);
+    const scene = act.generateScene(sideIndex);
+    this.sideActIndices[sideIndex] = this.currentActIndex;
+    this.sidesGenerated++;
+    return scene;
+  }
+
+  recordSideShown(sideIndex, scene) {
+    if (this.sideActIndices[sideIndex] === this.currentActIndex && scene.isReady !== false) {
+      if (this.actStartTime === null) this.actStartTime = Date.now();
+      this.uniqueSidesSeen.add(sideIndex);
+    }
   }
 
   /**
@@ -144,11 +165,11 @@ class CubePlaybook {
    * Check if all requirements for the current act are satisfied
    */
   isActComplete(act) {
-    const timeElapsed = Date.now() - this.actStartTime;
+    const timeElapsed = this.actStartTime === null ? 0 : Date.now() - this.actStartTime;
 
     const timeComplete = timeElapsed >= act.min_time;
     const sidesComplete = this.sidesGenerated >= act.min_sides;
-    const uniqueComplete = this.uniqueSidesRequested.size >= act.min_unique;
+    const uniqueComplete = this.uniqueSidesSeen.size >= act.min_unique;
 
     return timeComplete && sidesComplete && uniqueComplete;
   }
@@ -159,23 +180,15 @@ class CubePlaybook {
   moveToNextAct() {
     this.currentActIndex++;
 
-    // After reaching the end, create looping acts (random <-> cornell)
-    if (this.currentActIndex >= this.schedule.length) {
-      // Determine next act type (alternate between random and cornell)
-      const lastAct = this.schedule[this.schedule.length - 1];
-      const nextActType = lastAct.actType === 'random' ? 'cornell' : 'random';
-
-      // Add new act to schedule
-      this.schedule.push(new SceneAct(nextActType, {
-        min_sides: 6,
-        min_unique: 6
-      }));
-    }
+    if (this.currentActIndex >= this.schedule.length) this.currentActIndex = 2;
 
     // Reset metrics for new act
-    this.actStartTime = Date.now();
+    this.actStartTime = null;
     this.sidesGenerated = 0;
-    this.uniqueSidesRequested.clear();
+    this.uniqueSidesSeen.clear();
+    // A timed act can finish with old scenes still installed. Do not let those
+    // assignments count as new displays when the schedule loops back.
+    this.sideActIndices.fill(-1);
 
     console.log('Moving to act:', this.currentActIndex, 'Type:', this.getCurrentAct().actType);
   }
@@ -185,14 +198,14 @@ class CubePlaybook {
    */
   getActInfo() {
     const currentAct = this.getCurrentAct();
-    const timeElapsed = Date.now() - this.actStartTime;
+    const timeElapsed = this.actStartTime === null ? 0 : Date.now() - this.actStartTime;
 
     return {
       actIndex: this.currentActIndex,
       actType: currentAct.actType,
       timeElapsed: timeElapsed,
       sidesGenerated: this.sidesGenerated,
-      uniqueSides: this.uniqueSidesRequested.size,
+      uniqueSides: this.uniqueSidesSeen.size,
       requirements: {
         min_time: currentAct.min_time,
         min_sides: currentAct.min_sides,
@@ -201,7 +214,7 @@ class CubePlaybook {
       progress: {
         time: currentAct.min_time > 0 ? (timeElapsed / currentAct.min_time * 100).toFixed(1) + '%' : 'N/A',
         sides: currentAct.min_sides > 0 ? (this.sidesGenerated / currentAct.min_sides * 100).toFixed(1) + '%' : 'N/A',
-        unique: currentAct.min_unique > 0 ? (this.uniqueSidesRequested.size / currentAct.min_unique * 100).toFixed(1) + '%' : 'N/A'
+        unique: currentAct.min_unique > 0 ? (this.uniqueSidesSeen.size / currentAct.min_unique * 100).toFixed(1) + '%' : 'N/A'
       }
     };
   }

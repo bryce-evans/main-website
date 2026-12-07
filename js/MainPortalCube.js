@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from '../webgl-portals/modules/three.js/examples/jsm/controls/OrbitControls.js';
 import { CubePortalLayout } from '../webgl-portals/src/layouts/CubePortalLayout.js';
 import { PortalHoverManager } from './interactions/PortalHoverManager.js';
+import { OrbitGestureRecovery } from './interactions/OrbitGestureRecovery.js';
 import { CubePlaybook } from './CubePlaybook.js';
 
 // Preserve the existing mobile camera framing independently of page layout.
@@ -48,12 +49,7 @@ class MainPortalCube {
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 
-    this.controls = new OrbitControls(camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.03;
-    this.controls.enableZoom = false;
-    this.controls.enablePan = false;
-    window.controls = this.controls;
+    this.createOrbitControls();
 
     /*
         POSITIONS OF SCENES ON THE CUBE FROM INITIAL VIEW
@@ -100,6 +96,10 @@ class MainPortalCube {
     this.debug_scene_index = -1;
 
     this.hoverManager = new PortalHoverManager(this.renderer, scene, camera, portal_cube);
+    this.orbitRecovery = new OrbitGestureRecovery(this.renderer.domElement, () => {
+      this.hoverManager.cancelPointerGesture();
+      this.createOrbitControls();
+    });
 
     $(document).keydown(function(event) {
       if (event.which == 32) {
@@ -136,13 +136,27 @@ class MainPortalCube {
       }
     }.bind(this));
   }
+
+  createOrbitControls() {
+    const previous = this.controls;
+    previous?.dispose();
+    const controls = new OrbitControls(this.camera, this.renderer.domElement);
+    if (previous) controls.target.copy(previous.target);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.03;
+    controls.enableZoom = false;
+    controls.enablePan = false;
+    controls.update();
+    this.controls = controls;
+    window.controls = controls;
+  }
+
   render() {
     const turn_time = 1500;
     const turn_angle = 5;
 
     const camera = this.camera;
     const renderer = this.renderer;
-    const controls = this.controls;
     const scene = this.scene;
     const portal = this.portal;
     const self = this;
@@ -150,19 +164,13 @@ class MainPortalCube {
     // Rotate in new scenes as the cube moves around.
     this.seen = this.portal.children.map(face => face.isVisible(this.camera));
 
-    // Track which scenes have ever been seen (initialized to false)
-    this.sceneSeen = [false, false, false, false, false, false];
-
     this.swapScenes = function() {
-      // Mark scenes as seen when they become visible
-      // Only swap scenes that have been seen
-      let visible = this.portal.children.map(face => face.isVisible(this.camera));
-      visible.forEach((isVisible, i) => { if (isVisible) this.sceneSeen[i] = true; });
+      const visible = this.portal.children.map(face => face.isVisible(this.camera));
 
       const swapIfNeeded = (isVisible, i) => {
-        if (!isVisible && this.seen[i] && this.sceneSeen[i]) {
-          // Get scene for this specific side from playbook
-          let new_scene = this.playbook.getSceneForSide(i);
+        if (!isVisible && this.seen[i]) {
+          const new_scene = this.playbook.getSceneForSide(i);
+          if (!new_scene) return;
           this.portal.scenes[i].dispose?.();
           this.portal.scenes[i] = new_scene;
           this.portal.children[i].material.scene = new_scene;
@@ -187,7 +195,7 @@ class MainPortalCube {
 
     function render_loop(time_ms) {
 
-      controls.update();
+      self.controls.update();
       self.hoverManager.update();
 
       requestAnimationFrame(render_loop);
@@ -232,6 +240,11 @@ class MainPortalCube {
 
       if (!self.debug_mode || self.debug_scene_index === -1) {
         renderer.render(scene, camera);
+        if (!self.cornellDemo) {
+          portal.children.forEach((face, index) => {
+            if (face.isVisible(camera)) self.playbook.recordSideShown(index, portal.scenes[index]);
+          });
+        }
       }
     }
     render_loop();

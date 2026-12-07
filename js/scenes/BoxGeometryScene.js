@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { JiggleHoverBehavior } from '../interactions/JiggleHoverBehavior.js';
+import { ProceduralSceneResources } from './ProceduralSceneResources.js';
 
 class BoxGeometryScene extends THREE.Scene {
   constructor(options = {}) {
@@ -68,6 +69,11 @@ class BoxGeometryScene extends THREE.Scene {
     const mat = this.makePhongMaterial(this.geo_hue);
     const subject = new THREE.Mesh(geo, mat);
     this.add(subject);
+    this.resources = new ProceduralSceneResources([room, subject]);
+  }
+
+  dispose() {
+    this.resources.dispose();
   }
 
   // Hover interaction methods - called by PortalHoverManager

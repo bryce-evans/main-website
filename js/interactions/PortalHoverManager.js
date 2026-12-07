@@ -29,26 +29,26 @@ class PortalHoverManager {
     this.annotationPoint = new THREE.Vector3();
 
     this.clock = new THREE.Clock();
+    this.press = null;
 
     this.setupEventListeners();
   }
 
   setupEventListeners() {
     const canvas = this.renderer.domElement;
-    let press = null;
     canvas.addEventListener('pointerdown', (event) => {
       if (!event.isPrimary || event.button !== 0) return;
-      press = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
+      this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
     });
     canvas.addEventListener('pointermove', (event) => {
-      if (press?.id !== event.pointerId) return;
-      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) press.dragged = true;
+      if (this.press?.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX - this.press.x, event.clientY - this.press.y) > 5) this.press.dragged = true;
     });
-    canvas.addEventListener('pointercancel', () => { press = null; });
+    canvas.addEventListener('pointercancel', () => { this.cancelPointerGesture(); });
     canvas.addEventListener('pointerup', (event) => {
-      if (press?.id !== event.pointerId) return;
-      const clicked = !press.dragged && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 5;
-      press = null;
+      if (this.press?.id !== event.pointerId) return;
+      const clicked = !this.press.dragged && Math.hypot(event.clientX - this.press.x, event.clientY - this.press.y) <= 5;
+      this.press = null;
       if (!clicked) return;
       const rect = canvas.getBoundingClientRect();
       this.mousePosition.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -66,6 +66,11 @@ class PortalHoverManager {
     canvas.addEventListener('mouseleave', () => {
       this.clearHover();
     });
+  }
+
+  cancelPointerGesture() {
+    this.press = null;
+    this.clearHover();
   }
 
   onMouseMove(event) {
