@@ -55,7 +55,21 @@ class CornellBoxScene extends THREE.Scene {
     if (!cornellAsset) {
       cornellAsset = new GLTFLoader().loadAsync(
         new URL('../../webgl-portals/examples/rsc/models/cornell-box.glb', import.meta.url).href
-      ).then(gltf => ({ model: gltf.scene, paths: generateLightPaths(gltf.scene) }));
+      ).then(gltf => {
+        const model = gltf.scene;
+        const paths = generateLightPaths(model);
+        // The GLB's emitter is above its opaque ceiling. Match its footprint
+        // on the room-facing underside, leaving the exterior and baked paths intact.
+        const emitter = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.39, 2.385),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
+        );
+        emitter.name = 'CeilingLightUnderside';
+        emitter.rotation.x = Math.PI / 2;
+        emitter.position.set(0.009, 4.966, -0.0315);
+        model.add(emitter);
+        return { model, paths };
+      });
     }
     try {
       const { model, paths } = await cornellAsset;

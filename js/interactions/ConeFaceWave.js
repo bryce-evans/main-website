@@ -1,26 +1,19 @@
 import * as THREE from 'three';
 
-const sweepDuration = 2;
 const fallDuration = 1.2;
 const wireframeHold = 0.3;
-const restoreDuration = 3;
 const faceFadeDuration = 0.2;
 const fallFadeDuration = 0.2;
-const restoreStart = sweepDuration + fallDuration + wireframeHold;
-const cycleDuration = restoreStart + restoreDuration;
+const restoreWindow = 3;
 const fallAngle = Math.PI * 2;
 
 class ConeFaceWave {
   constructor(object, scene) {
     this.object = object;
-    this.hovered = false;
-    this.phase = 'idle';
-    this.elapsed = 0;
+    this.hoveredFace = null;
+    this.activeFaces = 0;
     const source = object.geometry;
     const { radius, height, radialSegments, thetaStart, thetaLength } = source.parameters;
-    this.radialSegments = radialSegments;
-    this.thetaStart = thetaStart;
-    this.sectorAngle = thetaLength / radialSegments;
     const room = scene.children.find(child => {
       const materials = Array.isArray(child.material) ? child.material : [child.material];
       return materials.some(material => material?.side === THREE.BackSide);
@@ -72,16 +65,14 @@ class ConeFaceWave {
       this.faces.push({
         first,
         side: maxY - minY > 1e-6,
-        sector,
-        delay: 0,
+        elapsed: null,
+        restoreAt: 0,
         minY,
         center: new THREE.Vector3(x / 3, y / 3, z / 3),
         outward: new THREE.Vector3(Math.sin(midAngle), 0, Math.cos(midAngle)).multiplyScalar(radius * 0.2),
-        axis: new THREE.Vector3(Math.cos(midAngle), 0, -Math.sin(midAngle)),
-        restoreDelay: 0
+        axis: new THREE.Vector3(Math.cos(midAngle), 0, -Math.sin(midAngle))
       });
     }
-    this.restoreOrder = this.faces.map((_, index) => index);
     this.rotation = new THREE.Quaternion();
     this.vertex = new THREE.Vector3();
     this.normal = new THREE.Vector3();
@@ -118,16 +109,21 @@ if (diffuseColor.a <= 0.0) discard;
     this.wireframe.raycast = () => {};
     object.add(this.wireframe);
 
-    // Use the original cone as a stable hover volume throughout the full cycle.
-    // Falling faces must not synthesize leave/re-entry events under a still mouse.
-    const proxy = new THREE.Mesh(source, originalMaterial);
+    // Two-sided picking reaches the interior faces through dropped triangles.
+    // Keep the original surface as the target, but remove active faces from it.
+    const proxy = new THREE.Mesh(source, object.material);
     object.raycast = (raycaster, intersections) => {
       proxy.matrixWorld.copy(object.matrixWorld);
       const firstHit = intersections.length;
       proxy.raycast(raycaster, intersections);
+      let writeIndex = firstHit;
       for (let index = firstHit; index < intersections.length; index++) {
-        intersections[index].object = object;
+        const hit = intersections[index];
+        if (this.faces[hit.faceIndex].elapsed !== null) continue;
+        hit.object = object;
+        intersections[writeIndex++] = hit;
       }
+      intersections.length = writeIndex;
     };
     geometry.computeBoundingBox();
     geometry.boundingBox.expandByScalar(2 * Math.hypot(radius, height));
@@ -140,62 +136,33 @@ if (diffuseColor.a <= 0.0) discard;
     });
   }
 
-  setHovered(hovered, point) {
-    if (hovered && !this.hovered && this.phase === 'idle') this.start(point);
-    this.hovered = hovered;
-  }
-
-  start(point) {
-    const angle = THREE.MathUtils.euclideanModulo(Math.atan2(point.x, point.z) - this.thetaStart, Math.PI * 2);
-    this.startSector = Math.min(this.radialSegments - 1, Math.floor(angle / this.sectorAngle));
-    for (const face of this.faces) {
-      // Advance counterclockwise from the first touch, then wrap around once.
-      const offset = (face.sector - this.startSector + this.radialSegments) % this.radialSegments;
-      face.delay = offset / Math.max(1, this.radialSegments - 1) * sweepDuration;
-    }
-    // Shuffle without replacement so every face has exactly one 200 ms fade.
-    for (let index = this.restoreOrder.length - 1; index > 0; index--) {
-      const other = Math.floor(Math.random() * (index + 1));
-      const face = this.restoreOrder[index];
-      this.restoreOrder[index] = this.restoreOrder[other];
-      this.restoreOrder[other] = face;
-    }
-    this.restoreOrder.forEach((faceIndex, rank) => {
-      this.faces[faceIndex].restoreDelay = rank / Math.max(1, this.faces.length - 1) *
-        (restoreDuration - faceFadeDuration);
-    });
-    this.elapsed = 0;
-    this.phase = 'falling';
+  setHovered(faceIndex = null) {
+    const face = this.faces[faceIndex] || null;
+    if (face === this.hoveredFace) return;
+    this.hoveredFace = face;
+    if (!face || face.elapsed !== null) return;
+    face.elapsed = 0;
+    face.restoreAt = fallDuration + wireframeHold + Math.random() * (restoreWindow - faceFadeDuration);
+    this.activeFaces++;
     this.materials.forEach(material => { material.depthWrite = false; });
   }
 
   update(deltaTime) {
-    if (this.phase === 'idle' || deltaTime <= 0) return;
-    this.elapsed = Math.min(cycleDuration, this.elapsed + deltaTime);
-    if (this.elapsed >= cycleDuration) {
-      this.positions.array.set(this.restPositions);
-      this.normals.array.set(this.restNormals);
-      this.opacity.array.fill(1);
-      this.positions.needsUpdate = true;
-      this.normals.needsUpdate = true;
-      this.opacity.needsUpdate = true;
-      this.materials.forEach(material => { material.depthWrite = true; });
-      this.phase = 'idle';
-      return;
-    }
-    this.phase = this.elapsed < sweepDuration + fallDuration ? 'falling' :
-      this.elapsed < restoreStart ? 'wireframe' : 'restoring';
+    if (!this.activeFaces || deltaTime <= 0) return;
     for (const face of this.faces) {
+      if (face.elapsed === null) continue;
+      const cycleDuration = face.restoreAt + faceFadeDuration;
+      face.elapsed = Math.min(cycleDuration, face.elapsed + deltaTime);
       let angle = 0;
       let opacity;
       let fallProgress = 0;
-      if (this.elapsed < restoreStart) {
-        const progress = THREE.MathUtils.clamp((this.elapsed - face.delay) / fallDuration, 0, 1);
+      if (face.elapsed < face.restoreAt) {
+        const progress = THREE.MathUtils.clamp(face.elapsed / fallDuration, 0, 1);
         fallProgress = progress;
         opacity = 1 - THREE.MathUtils.smoothstep(progress, 1 - fallFadeDuration / fallDuration, 1);
         if (face.side) angle = fallAngle * progress;
       } else {
-        const progress = (this.elapsed - restoreStart - face.restoreDelay) / faceFadeDuration;
+        const progress = (face.elapsed - face.restoreAt) / faceFadeDuration;
         opacity = THREE.MathUtils.smoothstep(progress, 0, 1);
       }
       this.rotation.setFromAxisAngle(face.axis, angle);
@@ -223,10 +190,15 @@ if (diffuseColor.a <= 0.0) discard;
           this.positions.setY(index, this.positions.getY(index) + drop);
         }
       }
+      if (face.elapsed >= cycleDuration) {
+        face.elapsed = null;
+        this.activeFaces--;
+      }
     }
     this.positions.needsUpdate = true;
     this.normals.needsUpdate = true;
     this.opacity.needsUpdate = true;
+    if (!this.activeFaces) this.materials.forEach(material => { material.depthWrite = true; });
   }
 }
 

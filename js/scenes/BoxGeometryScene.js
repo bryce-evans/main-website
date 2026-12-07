@@ -71,9 +71,9 @@ class BoxGeometryScene extends THREE.Scene {
   }
 
   // Hover interaction methods - called by PortalHoverManager
-  handleHover(object, mouseMoveAmount, point, mouseSpeed) {
+  handleHover(object, mouseMoveAmount, point, mouseSpeed, faceIndex) {
     if (this.jiggleBehavior) {
-      this.jiggleBehavior.increaseJiggle(object, mouseMoveAmount, point, mouseSpeed);
+      this.jiggleBehavior.increaseJiggle(object, mouseMoveAmount, point, mouseSpeed, faceIndex);
     }
   }
 

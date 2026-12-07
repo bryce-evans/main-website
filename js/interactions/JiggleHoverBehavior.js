@@ -47,7 +47,7 @@ class JiggleHoverBehavior {
     }
   }
 
-  increaseJiggle(object, amount, point, mouseSpeed = 0) {
+  increaseJiggle(object, amount, point, mouseSpeed = 0, faceIndex = null) {
     if (!this.isInnerGeometry(object)) return;
     if (object.geometry.type === 'DodecahedronGeometry') {
       if (!object._dodecahedronSpikes) object._dodecahedronSpikes = new DodecahedronSpikes(object);
@@ -56,7 +56,7 @@ class JiggleHoverBehavior {
     }
     if (object.geometry.type === 'ConeGeometry') {
       if (!object._coneFaceWave) object._coneFaceWave = new ConeFaceWave(object, this.scene);
-      object._coneFaceWave.setHovered(true, point);
+      object._coneFaceWave.setHovered(faceIndex);
       return;
     }
     if (object.geometry.type === 'TorusGeometry') {

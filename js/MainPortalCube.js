@@ -29,6 +29,7 @@ class MainPortalCube {
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.localClippingEnabled = true;
 
     target.appendChild(this.renderer.domElement);
 
@@ -162,6 +163,7 @@ class MainPortalCube {
         if (!isVisible && this.seen[i] && this.sceneSeen[i]) {
           // Get scene for this specific side from playbook
           let new_scene = this.playbook.getSceneForSide(i);
+          this.portal.scenes[i].dispose?.();
           this.portal.scenes[i] = new_scene;
           this.portal.children[i].material.scene = new_scene;
         }

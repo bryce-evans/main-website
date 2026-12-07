@@ -1,6 +1,12 @@
 import { RandomGeometryScene } from './scenes/RandomGeometryScene.js';
 import { BoxGeometryScene } from './scenes/BoxGeometryScene.js';
 import { CornellBoxScene } from './scenes/CornellBoxScene.js';
+import { TorusKnotScene } from './scenes/TorusKnotScene.js';
+
+function randomScene(options) {
+  // Six geometry types plus one metallic knot, all equally likely.
+  return Math.random() < 1 / 7 ? new TorusKnotScene(options) : new RandomGeometryScene(options);
+}
 
 /**
  * Represents a single act in the scene playbook.
@@ -30,17 +36,17 @@ class SceneAct {
       case 'initial': {
         // Use specific configuration for each side
         const config = this.sceneConfigs[sideIndex];
-        if (!config) return new RandomGeometryScene({ 'size': 5 });
+        if (!config) return randomScene({ 'size': 5 });
 
         if (config.type === 'box') {
           return new BoxGeometryScene(config.params);
         } else {
-          return new RandomGeometryScene(config.params);
+          return randomScene(config.params);
         }
       }
 
       case 'random':
-        return new RandomGeometryScene({ 'size': 5 });
+        return randomScene({ 'size': 5 });
 
       case 'cornell':
         return new CornellBoxScene({ 'size': 5 });

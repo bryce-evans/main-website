@@ -3,7 +3,7 @@
 Main website for [bryce.me](https://bryce.me) - a personal portfolio website featuring an interactive WebGL portal cube and information about my work in computer vision, photography, and graphics.
 
 - **Interactive 3D Portal Cube**: Built with Three.js and the custom [webgl-portals](https://github.com/bryce-evans/webgl-portals) framework
-- **Hover Interactions**: Cubes bounce; cones unfold to wireframe and rebuild; polyhedra tumble; toruses ripple around their ring with a vertex shader
+- **Hover Interactions**: Cubes bounce; touched cone faces fall and refill independently; polyhedra tumble; toruses ripple around their ring with a vertex shader
 - **Responsive Design**: Works on desktop and mobile devices
 
 
@@ -157,20 +157,20 @@ Move the pointer across a procedural shape inside a portal to animate it.
 Motion stays bounded. Shapes activate on hover entry, except toruses, which require movement:
 
 - **Cubes:** the original breathing bounce.
-- **Cones:** side faces detach and tumble outward in a two-second counterclockwise
-  wave, viewed from above the cone's local +Y axis. The wave starts at the first
-  touched face and keeps that origin even if the pointer moves. Each piece falls
-  for **1.2 seconds**, remaining opaque for the first **one second** and fading
-  during the final **200 ms**, just above the room floor. Downward travel is
-  quadratic in elapsed time, so pieces accelerate from rest instead of easing
-  to a stop. Side panels spin during the fall; base pieces drop straight down.
-  The stationary wireframe always uses
-  the mesh color at full opacity; it never fades in or out.
-  After a 300 ms wireframe-only pause, faces return in a freshly shuffled order
-  over **three seconds**, with overlapping **200 ms per-face fades**.
-  One complete cycle runs per hover entry, even if the pointer leaves. A stationary
-  pointer does not restart it; leave and re-enter to replay. The original cone
-  remains the hover volume so moving faces cannot interrupt the sequence.
+- **Cones:** only the triangle touched by the pointer detaches; there is no automatic
+  sweep to neighboring faces. Each piece falls for **1.2 seconds**, remaining opaque
+  for the first **one second** and fading during the final **200 ms**, just above
+  the room floor. Downward travel is quadratic in elapsed time. Side panels spin
+  outward during the fall; base triangles drop straight down.
+  The stationary wireframe always uses the mesh color at full opacity.
+  Each touched face independently waits at least **300 ms** after falling, plus
+  a random **0–2.8 seconds**, then fades back in over **200 ms**. Groups therefore
+  refill in randomized order, not the order they were touched. Untouched faces
+  remain intact throughout.
+  Picking is two-sided and skips dropped faces, allowing contact with back faces
+  through openings. Drops require pointer events: exposing another face under a
+  stationary mouse does not knock it out automatically. An active face cannot
+  restart until it has refilled; moving onto it again can then drop it again.
   There is no whole-cone rotation, jiggle, translation, or scaling.
 - **Dodecahedra:** touching a pentagonal face raises only its center into a spike
   over **100 ms**. It holds at full extension for **three seconds**, then smoothly
@@ -206,7 +206,7 @@ Motion stays bounded. Shapes activate on hover entry, except toruses, which requ
   pointer never generates new pokes, but existing waves continue to decay.
 
 Cubes, icosahedra, and tetrahedra return to their original transforms as motion decays.
-Cones and dodecahedra restore their original faces at the end of each complete cycle.
+Cones and dodecahedra restore each touched face independently.
 Room walls are excluded, and newly generated procedural scenes use the same interactions.
 The Cornell-box model stays rigid; its light-path interaction is described below.
 
@@ -224,6 +224,30 @@ entry and movement with object-local hit coordinates.
 `MainPortalCube` owns camera framing and rendering. Scene modules explicitly
 import `three` rather than relying on a page-created global. For console
 inspection, `window.cube_scene` exposes the running controller.
+
+### Metallic torus knot
+
+The random scene pool includes `js/scenes/TorusKnotScene.js` with a **1-in-7**
+chance, alongside the six procedural geometry types. This applies to the initial
+random faces and later random acts; the three fixed opening box faces stay unchanged.
+Its solid background uses the geometry palette's random hue, **100% saturation,
+60% lightness**. A smooth, fully metallic `MeshStandardMaterial` reflects the
+bundled Three.js Pisa cubemap, shared across knot scenes. The knot is scaled 20%
+larger and rotates slowly on all three axes using the hardcoded signed direction
+**(X: 0.37, Y: −0.61, Z: 0.70)**, normalized to a rate-vector magnitude of one
+revolution per minute. Every knot uses the same page clock and initial rotation
+**(0.2, 0.35, 0.1) radians**, so even newly created scenes rotate in lockstep.
+
+The knot starts fully visible. Clicks or taps toggle between two clipping states:
+1. Remove the top half of the knot's rotating vertical bounds (**50% clipping**).
+2. Restore the complete knot (**0% clipping**).
+
+Each transition takes **0.7 seconds**, maintaining the full-height sweep rate
+of **1.4 seconds**. The sequence repeats: **0% → 50% → 0% → 50%**. A click during
+a transition reverses its target without jumping the clipping plane. The horizontal
+plane tracks the rotating bounds so the restored knot stays fully visible;
+the interaction never targets 100% clipping.
+Dragging more than five CSS pixels remains an orbit gesture.
 
 ### Cornell light paths
 
@@ -244,6 +268,11 @@ diffuse directions with broad Phong-style reflection lobes. The model has a bake
 emissive atlas, not separate Phong materials: the bounce directions are illustrative,
 while the annotation reports the endpoint's original sRGB texture sample.
 
+`CornellBoxScene` adds a white, downward-facing panel just below the ceiling,
+matching the existing exterior emitter's footprint. This makes the light source
+visible from inside the room without changing the baked illumination, original
+top-side square, or precomputed hover paths.
+
 For an immediate local demo, run `npm run serve -- 8766` and open
 **http://127.0.0.1:8766/?scene=cornell**. This view shares one Cornell scene across
 all six faces, starts facing the room, and disables automatic scene replacement.
@@ -258,9 +287,11 @@ and adds the same hover hooks as the box scene. The framework never imports
 website modules.
 
 Intentional submodule dependencies are `CubePortalLayout`, the generic random
-scene, Three.js (including OrbitControls, GLTFLoader, and wide-line helpers), jQuery, and the Cornell
-box model in `webgl-portals/examples/rsc/models/`. These example assets are runtime
-dependencies, not disposable demos. Keep the single `three` import-map identity.
+scene, Three.js (including OrbitControls, GLTFLoader, and wide-line helpers), jQuery,
+the Cornell box model in `webgl-portals/examples/rsc/models/`, and the Pisa cubemap
+in `webgl-portals/modules/three.js/examples/textures/cube/pisa/`. These example
+assets are runtime dependencies, not disposable demos. Keep the single `three`
+import-map identity.
 Commit library changes inside `webgl-portals/` before updating the parent pointer;
 publish the library commit before deploying a parent that references it.
 

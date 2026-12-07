@@ -22,6 +22,7 @@ class PortalHoverManager {
     this.previousHovered = null;
     this.hoveredPortal = null;
     this.hoveredPoint = new THREE.Vector3();
+    this.hoveredFaceIndex = null;
     this.hoveredScene = null;
     this.annotation = null;
     this.annotationPath = null;
@@ -34,6 +35,29 @@ class PortalHoverManager {
 
   setupEventListeners() {
     const canvas = this.renderer.domElement;
+    let press = null;
+    canvas.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (press?.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) press.dragged = true;
+    });
+    canvas.addEventListener('pointercancel', () => { press = null; });
+    canvas.addEventListener('pointerup', (event) => {
+      if (press?.id !== event.pointerId) return;
+      const clicked = !press.dragged && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 5;
+      press = null;
+      if (!clicked) return;
+      const rect = canvas.getBoundingClientRect();
+      this.mousePosition.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      this.mousePosition.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      this.pick();
+      if (this.hoveredObject) {
+        this.findSceneForObject(this.hoveredObject)?.handleClick?.(this.hoveredObject);
+      }
+    });
 
     canvas.addEventListener('mousemove', (e) => {
       this.onMouseMove(e);
@@ -77,7 +101,7 @@ class PortalHoverManager {
     if (this.hoveredObject && (isTorus || this.hoveredObject === this.previousHovered) && hasMovement) {
       const objectScene = this.findSceneForObject(this.hoveredObject);
       if (objectScene && typeof objectScene.handleHover === 'function') {
-        objectScene.handleHover(this.hoveredObject, mouseMoveAmount, this.hoveredPoint, mouseSpeed);
+        objectScene.handleHover(this.hoveredObject, mouseMoveAmount, this.hoveredPoint, mouseSpeed, this.hoveredFaceIndex);
       }
     }
   }
@@ -107,17 +131,18 @@ class PortalHoverManager {
 
   updateJiggleAnimations() {
     const deltaTime = Math.min(this.clock.getDelta(), 0.05);
+    const now = performance.now() / 1000;
 
     // Delegate animation updates to main scene if it has the method
     if (typeof this.scene.updateAnimations === 'function') {
-      this.scene.updateAnimations(deltaTime);
+      this.scene.updateAnimations(deltaTime, now);
     }
 
     // Delegate animation updates to portal scenes if they have the method
     if (this.portalCube && this.portalCube.scenes) {
       this.portalCube.scenes.forEach(portalScene => {
         if (portalScene && typeof portalScene.updateAnimations === 'function') {
-          portalScene.updateAnimations(deltaTime);
+          portalScene.updateAnimations(deltaTime, now);
         }
       });
     }
@@ -127,6 +152,7 @@ class PortalHoverManager {
     this.previousHovered = this.hoveredObject;
     this.hoveredObject = null;
     this.hoveredPortal = null;
+    this.hoveredFaceIndex = null;
 
     // Raycast from camera through mouse position
     this.raycaster.setFromCamera(this.mousePosition, this.camera);
@@ -150,28 +176,29 @@ class PortalHoverManager {
       } else {
         // Found a non-portal object (object inside portal or in main scene)
         this.hoveredObject = hitObject;
+        this.hoveredFaceIndex = intersects[0].faceIndex;
         this.hoveredPoint.copy(intersects[0].point);
         hitObject.worldToLocal(this.hoveredPoint);
         break;
       }
     }
     if (this.previousHovered !== this.hoveredObject) {
-      this.previousHovered?._coneFaceWave?.setHovered(false);
+      this.previousHovered?._coneFaceWave?.setHovered(null);
       this.previousHovered?._dodecahedronSpikes?.setHovered(null);
     }
 
     this.updateSceneHover(this.hoveredPortal?.material.scene);
 
-    // Face animations track contact every frame, including crossings between
-    // pentagons on the same object. Toruses still require measured movement.
-    const isFaceAnimation = this.hoveredObject?.geometry?.type === 'ConeGeometry' ||
-      this.hoveredObject?.geometry?.type === 'DodecahedronGeometry';
+    // Cones react only to pointer events: a newly exposed back face must not
+    // fall automatically under a stationary pointer. Pentagons track each frame.
+    const isFaceAnimation = this.hoveredObject?.geometry?.type === 'DodecahedronGeometry' ||
+      (notifyEntry && this.hoveredObject?.geometry?.type === 'ConeGeometry');
     if (this.hoveredObject &&
       (isFaceAnimation || (notifyEntry && this.hoveredObject !== this.previousHovered)) &&
       this.hoveredObject.geometry?.type !== 'TorusGeometry') {
       const objectScene = this.findSceneForObject(this.hoveredObject);
       if (objectScene && typeof objectScene.handleHover === 'function') {
-        objectScene.handleHover(this.hoveredObject, 0.8, this.hoveredPoint);
+        objectScene.handleHover(this.hoveredObject, 0.8, this.hoveredPoint, 0, this.hoveredFaceIndex);
       }
     }
   }
@@ -220,12 +247,13 @@ class PortalHoverManager {
     this.mousePosition.x = -100000;
     this.mousePosition.y = -100000;
     this.mouseHasEntered = false;
-    this.hoveredObject?._coneFaceWave?.setHovered(false);
+    this.hoveredObject?._coneFaceWave?.setHovered(null);
     this.hoveredObject?._dodecahedronSpikes?.setHovered(null);
 
     this.hoveredObject = null;
     this.previousHovered = null;
     this.hoveredPortal = null;
+    this.hoveredFaceIndex = null;
     this.updateSceneHover(null);
   }
 
