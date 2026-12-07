@@ -155,12 +155,19 @@ class PortalHoverManager {
         break;
       }
     }
+    if (this.previousHovered !== this.hoveredObject) {
+      this.previousHovered?._coneFaceWave?.setHovered(false);
+      this.previousHovered?._dodecahedronSpikes?.setHovered(null);
+    }
 
     this.updateSceneHover(this.hoveredPortal?.material.scene);
 
-    // Toruses only respond to measured movement above, never an entry-only kick.
-    // Frame picking must not feed waves back into a stationary pointer.
-    if (notifyEntry && this.hoveredObject && this.hoveredObject !== this.previousHovered &&
+    // Face animations track contact every frame, including crossings between
+    // pentagons on the same object. Toruses still require measured movement.
+    const isFaceAnimation = this.hoveredObject?.geometry?.type === 'ConeGeometry' ||
+      this.hoveredObject?.geometry?.type === 'DodecahedronGeometry';
+    if (this.hoveredObject &&
+      (isFaceAnimation || (notifyEntry && this.hoveredObject !== this.previousHovered)) &&
       this.hoveredObject.geometry?.type !== 'TorusGeometry') {
       const objectScene = this.findSceneForObject(this.hoveredObject);
       if (objectScene && typeof objectScene.handleHover === 'function') {
@@ -213,6 +220,8 @@ class PortalHoverManager {
     this.mousePosition.x = -100000;
     this.mousePosition.y = -100000;
     this.mouseHasEntered = false;
+    this.hoveredObject?._coneFaceWave?.setHovered(false);
+    this.hoveredObject?._dodecahedronSpikes?.setHovered(null);
 
     this.hoveredObject = null;
     this.previousHovered = null;

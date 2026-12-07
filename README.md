@@ -3,7 +3,7 @@
 Main website for [bryce.me](https://bryce.me) - a personal portfolio website featuring an interactive WebGL portal cube and information about my work in computer vision, photography, and graphics.
 
 - **Interactive 3D Portal Cube**: Built with Three.js and the custom [webgl-portals](https://github.com/bryce-evans/webgl-portals) framework
-- **Hover Interactions**: Cubes bounce; cones twist; polyhedra tumble; toruses ripple around their ring with a vertex shader
+- **Hover Interactions**: Cubes bounce; cones unfold to wireframe and rebuild; polyhedra tumble; toruses ripple around their ring with a vertex shader
 - **Responsive Design**: Works on desktop and mobile devices
 
 
@@ -140,14 +140,35 @@ Press `D` to toggle debug mode, which allows you to view individual portal scene
 ### Shape Interactions
 
 Move the pointer across a procedural shape inside a portal to animate it.
-Motion stays bounded, and shapes other than toruses also get a kick on hover entry:
+Motion stays bounded. Shapes activate on hover entry, except toruses, which require movement:
 
 - **Cubes:** the original breathing bounce.
-- **Cones:** a twisting, tipping wobble.
-- **Dodecahedra:** a gentle turn with a subtle pulse.
+- **Cones:** side faces detach and tumble outward in a two-second counterclockwise
+  wave, viewed from above the cone's local +Y axis. The wave starts at the first
+  touched face and keeps that origin even if the pointer moves. Each piece falls
+  for **1.2 seconds**, remaining opaque for the first **one second** and fading
+  during the final **200 ms**, just above the room floor. Downward travel is
+  quadratic in elapsed time, so pieces accelerate from rest instead of easing
+  to a stop. Side panels spin during the fall; base pieces drop straight down.
+  The stationary wireframe always uses
+  the mesh color at full opacity; it never fades in or out.
+  After a 300 ms wireframe-only pause, faces return in a freshly shuffled order
+  over **three seconds**, with overlapping **200 ms per-face fades**.
+  One complete cycle runs per hover entry, even if the pointer leaves. A stationary
+  pointer does not restart it; leave and re-enter to replay. The original cone
+  remains the hover volume so moving faces cannot interrupt the sequence.
+  There is no whole-cone rotation, jiggle, translation, or scaling.
+- **Dodecahedra:** touching a pentagonal face raises only its center into a spike
+  over **100 ms**. It holds at full extension for **three seconds**, then smoothly
+  retracts to flat over **two seconds**. Perimeter vertices stay fixed; spike height
+  is 1.5 times the shape's radius. Faces animate independently, with no linked
+  spike on the opposite side. The original surface remains the hover volume, and
+  a stationary pointer does not restart the cycle. Leaving and re-entering a face
+  restarts its spike from its current height. There is no whole-shape jiggle or rotation.
 - **Icosahedra:** a multi-axis tumble.
 - **Tetrahedra:** a stronger rocking motion with squash-and-stretch.
-- **Toruses:** mouse movement indents the ring at the pointer's local hit angle,
+- **Toruses:** a fixed 45° upward tilt and 45° rightward turn keep the ring from
+  being aligned with a cube face. Mouse movement indents the ring at the pointer's local hit angle,
   launching a pair of inward/outward ripples in opposite directions (nominally one
   circuit every 2.5 seconds). Each poke randomly makes one direction 5–15% faster
   and the other equally slower, with a 40–60% share of the impulse in either
@@ -170,11 +191,17 @@ Motion stays bounded, and shapes other than toruses also get a kick on hover ent
   inversion when waves overlap. Picking follows the deformed surface; an idle
   pointer never generates new pokes, but existing waves continue to decay.
 
-Animations decay back to each shape's original surface, rotation, and scale. Room
-walls are excluded, and newly generated procedural scenes use the same interactions.
+Cubes, icosahedra, and tetrahedra return to their original transforms as motion decays.
+Cones and dodecahedra restore their original faces at the end of each complete cycle.
+Room walls are excluded, and newly generated procedural scenes use the same interactions.
 The Cornell-box model stays rigid; its light-path interaction is described below.
 
 Motion profiles and decay live in `js/interactions/JiggleHoverBehavior.js`.
+`js/interactions/ConeFaceWave.js` owns the cone's independent triangle vertices,
+per-face opacity shader, and timed restoration. Faces stay in one surface mesh;
+one line overlay supplies the stationary, mesh-colored wireframe.
+`js/interactions/DodecahedronSpikes.js` owns the pentagonal triangle fans and
+timed extrusion, using elapsed wall time for the 5.1-second cycle.
 `js/interactions/TorusRipple.js` owns the fixed wave pool, vertex shader, and
 deformed picking surface. `js/interactions/PortalHoverManager.js` dispatches pointer
 entry and movement with object-local hit coordinates.

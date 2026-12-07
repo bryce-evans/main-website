@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { TorusRipple } from './TorusRipple.js';
+import { ConeFaceWave } from './ConeFaceWave.js';
+import { DodecahedronSpikes } from './DodecahedronSpikes.js';
 
 // Rotation amplitudes and squash/stretch for each procedural shape.
 const shapeMotions = {
-  ConeGeometry: { x: 0.5, y: 4, z: 1.5, stretch: 0.6 },
-  DodecahedronGeometry: { x: 1, y: 3, z: 0.5, stretch: 0.25 },
   IcosahedronGeometry: { x: 2.5, y: 2, z: 1.5, stretch: 0.35 },
   TetrahedronGeometry: { x: 2, y: 1, z: 3, stretch: 0.7 },
 };
@@ -49,6 +49,16 @@ class JiggleHoverBehavior {
 
   increaseJiggle(object, amount, point, mouseSpeed = 0) {
     if (!this.isInnerGeometry(object)) return;
+    if (object.geometry.type === 'DodecahedronGeometry') {
+      if (!object._dodecahedronSpikes) object._dodecahedronSpikes = new DodecahedronSpikes(object);
+      object._dodecahedronSpikes.setHovered(point);
+      return;
+    }
+    if (object.geometry.type === 'ConeGeometry') {
+      if (!object._coneFaceWave) object._coneFaceWave = new ConeFaceWave(object, this.scene);
+      object._coneFaceWave.setHovered(true, point);
+      return;
+    }
     if (object.geometry.type === 'TorusGeometry') {
       if (!point || mouseSpeed <= 0) return;
       if (!object._torusRipple) object._torusRipple = new TorusRipple(object);
@@ -72,11 +82,22 @@ class JiggleHoverBehavior {
 
   updateAnimations(deltaTime) {
     this.scene.traverse((obj) => {
+      if (!obj._dodecahedronSpikes && obj.geometry?.type === 'DodecahedronGeometry' && this.isInnerGeometry(obj)) {
+        obj._dodecahedronSpikes = new DodecahedronSpikes(obj);
+      }
+      // Prepare per-face opacity before the cone's first render.
+      if (!obj._coneFaceWave && obj.geometry?.type === 'ConeGeometry' && this.isInnerGeometry(obj)) {
+        obj._coneFaceWave = new ConeFaceWave(obj, this.scene);
+      }
       // Prepare torus shading before its first render, not on first contact.
       if (!obj._torusRipple && obj.geometry?.type === 'TorusGeometry' && this.isInnerGeometry(obj)) {
         obj._torusRipple = new TorusRipple(obj);
       }
-      if (obj._torusRipple) {
+      if (obj._dodecahedronSpikes) {
+        obj._dodecahedronSpikes.update();
+      } else if (obj._coneFaceWave) {
+        obj._coneFaceWave.update(deltaTime);
+      } else if (obj._torusRipple) {
         obj._torusRipple.update(deltaTime);
       } else if (obj._jiggle !== undefined) {
         this.applyJiggleAnimation(obj, deltaTime);

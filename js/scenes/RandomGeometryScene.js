@@ -5,6 +5,12 @@ import { JiggleHoverBehavior } from '../interactions/JiggleHoverBehavior.js';
 class RandomGeometryScene extends GeometryScene {
   constructor(options = {}) {
     super(options);
+    this.children.forEach((object) => {
+      if (object.geometry?.type === 'TorusGeometry') {
+        // Tilt the ring up and right instead of leaving it axis-aligned.
+        object.rotation.set(-Math.PI / 4, Math.PI / 4, 0);
+      }
+    });
     this.jiggleBehavior = new JiggleHoverBehavior(this);
   }
 
