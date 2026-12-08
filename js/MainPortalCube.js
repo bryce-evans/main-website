@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../webgl-portals/modules/three.js/examples/jsm/controls/OrbitControls.js';
 import { CubePortalLayout } from '../webgl-portals/src/layouts/CubePortalLayout.js';
+import { renderPortals } from '../webgl-portals/src/PortalRenderer.js';
 import { PortalHoverManager } from './interactions/PortalHoverManager.js';
 import { OrbitGestureRecovery } from './interactions/OrbitGestureRecovery.js';
 import { CubePlaybook } from './CubePlaybook.js';
+
+// Resume after a paint, not in the animation callback's microtask checkpoint.
+function waitForPreparationFrame() {
+  return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
 
 // Preserve the existing mobile camera framing independently of page layout.
 function isMobileDevice() {
@@ -33,6 +39,8 @@ class MainPortalCube {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.localClippingEnabled = true;
 
+    this.renderer.domElement.style.opacity = '0';
+    target.setAttribute('aria-busy', 'true');
     target.appendChild(this.renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -70,32 +78,15 @@ class MainPortalCube {
 
          */
 
-    // Get initial scenes from playbook
-    const cube_scenes = this.cornellDemo ?
-      Array(6).fill(this.playbook.getCurrentAct().generateScene(0)) :
-      this.playbook.getInitialScenes();
-
-    const portal_render_resolution = 1024 * window.devicePixelRatio;
-    const portal_cube = new CubePortalLayout(cube_scenes, camera, this.renderer, { size: 10, resolution_width: portal_render_resolution, resolution_height: portal_render_resolution, debug_height: 256, debug_width: 256 });
-    scene.add(portal_cube);
-    // scene.add(portal_cube.wireGeometry());
-    this.portal = portal_cube;
-
-    const debug_window = $('#debug_uvs');
-    const show_uv_debug = false;
-    if (show_uv_debug) {
-      this.portal.renderDebugUVs(true, debug_window);
-    }
-
     this.debug_mode = false;
     this.debug_scene_index = -1;
-
-    this.hoverManager = new PortalHoverManager(this.renderer, scene, camera, portal_cube);
+    this.isReady = false;
+    this.hoverManager = new PortalHoverManager(this.renderer, scene, camera);
     this.orbitRecovery = new OrbitGestureRecovery(this.renderer.domElement, () => {
       this.hoverManager.cancelPointerGesture();
       this.createOrbitControls();
     });
-
+    this.ready = this.initialize(target);
     $(document).keydown(function(event) {
       if (event.which == 32) {
         // space bar: Show debug pane.
@@ -141,12 +132,134 @@ class MainPortalCube {
     controls.dampingFactor = 0.03;
     controls.enableZoom = false;
     controls.enablePan = false;
+    controls.addEventListener('start', () => {
+      this.userOrbitStarted = true;
+    });
     controls.update();
     this.controls = controls;
     window.controls = controls;
   }
 
+  async initialize(target) {
+    try {
+      await this.playbook.initialize(
+        scenes => this.prepareInitialScenes(scenes),
+        (scene, side, isCurrent) => this.prepareScene(scene,
+          this.portal.children[side].material.buffer_texture, isCurrent),
+        (error, actType) => {
+          target.dataset.sceneError = `Could not prepare ${actType}: ${error.message}`;
+          target.dispatchEvent(new CustomEvent('cube-scene-error', { detail: { error, actType } }));
+        }
+      );
+      this.isReady = true;
+      target.setAttribute('aria-busy', 'false');
+    } catch (error) {
+      target.setAttribute('aria-busy', 'false');
+      this.controls.dispose();
+      this.orbitRecovery.dispose();
+      this.renderer.dispose();
+      throw error;
+    }
+  }
+
+  async prepareInitialScenes(scenes) {
+    await waitForPreparationFrame();
+    // Keep the layout private until every target is allocated and each unique
+    // scene is prepared. Shared views use the same camera and rendered content.
+    const portal = new CubePortalLayout(scenes, this.camera, this.renderer, {
+      size: 10,
+      debug_height: 256,
+      debug_width: 256
+    });
+    try {
+      const prepared = new Set();
+      for (let side = 0; side < scenes.length; side++) {
+        const target = portal.children[side].material.buffer_texture;
+        this.renderer.initRenderTarget(target);
+        if (prepared.has(scenes[side])) continue;
+        await this.prepareScene(scenes[side], target);
+        prepared.add(scenes[side]);
+      }
+      this.scene.add(portal);
+      await waitForPreparationFrame();
+      await this.renderer.compileAsync(this.scene, this.camera);
+      await waitForPreparationFrame();
+      // Warm the outer portal shaders on the real framebuffer, still invisible.
+      renderPortals(this.scene, this.camera, this.renderer);
+      this.renderer.render(this.scene, this.camera);
+      await this.waitForGPU();
+      this.portal = portal;
+      this.hoverManager.portalCube = portal;
+    } catch (error) {
+      this.scene.remove(portal);
+      for (const face of portal.children) {
+        face.material.dispose();
+        face.geometry.dispose();
+      }
+      throw error;
+    }
+  }
+
+  async waitForGPU(isCurrent = () => true) {
+    const gl = this.renderer.getContext();
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) throw new Error('Could not track cube GPU preparation');
+    gl.flush();
+    try {
+      while (isCurrent()) {
+        await waitForPreparationFrame();
+        const status = gl.clientWaitSync(fence, 0, 0);
+        if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) return;
+        if (status === gl.WAIT_FAILED) throw new Error('Cube GPU preparation failed');
+      }
+    } finally {
+      gl.deleteSync(fence);
+    }
+  }
+
+  async prepareScene(scene, target, isCurrent = () => true) {
+    await scene.ready;
+    if (!isCurrent()) return;
+    if (scene.isReady === false) throw new Error('Cannot prepare an unloaded cube scene');
+    await waitForPreparationFrame();
+    if (!isCurrent()) return;
+    // Procedural helpers replace geometry/materials; initialize before compiling.
+    scene.updateAnimations?.(0, performance.now() / 1000);
+    scene.updateMatrixWorld(true);
+    const restoreWarmup = scene.beginWarmup?.();
+    const renderer = this.renderer;
+    try {
+      await waitForPreparationFrame();
+      if (!isCurrent()) return;
+      const previous = renderer.getRenderTarget();
+      let compiled;
+      try {
+        renderer.setRenderTarget(target);
+        compiled = renderer.compileAsync(scene, this.camera);
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+      await compiled;
+      await waitForPreparationFrame();
+      if (!isCurrent()) return;
+      const previousTarget = renderer.getRenderTarget();
+      try {
+        renderer.setRenderTarget(target);
+        renderer.render(scene, this.camera);
+      } finally {
+        renderer.setRenderTarget(previousTarget);
+      }
+      await this.waitForGPU(isCurrent);
+    } finally {
+      // Hidden interaction variants never leak into an installed scene.
+      restoreWarmup?.();
+    }
+  }
+
   render() {
+    if (!this.isReady) throw new Error('Await cube.ready before rendering');
+    if (this.rendering) return;
+    this.rendering = true;
     const turn_time = 1500;
     const turn_angle = 5;
 
@@ -156,19 +269,23 @@ class MainPortalCube {
     const portal = this.portal;
     const self = this;
 
-    // Rotate in new scenes as the cube moves around.
+    // Rotate in prepared scenes only; a missed spare stays pending while hidden.
     this.seen = this.portal.children.map(face => face.isVisible(this.camera));
+    this.pendingReplacements = Array(6).fill(false);
 
     this.swapScenes = function() {
-      const advanceAct = this.playbook.isActComplete(this.playbook.getCurrentAct());
-      if (advanceAct) this.playbook.moveToNextAct();
+      const advanceAct = this.playbook.isActComplete() && this.playbook.moveToNextAct();
       const visible = this.portal.children.map(face => face.isVisible(this.camera));
 
       const swapIfNeeded = (isVisible, i) => {
-        // Queue the new act only behind the cube; never replace a visible face.
-        if (!isVisible && (advanceAct || this.seen[i])) {
+        if (!isVisible && (advanceAct || this.seen[i] || this.playbook.needsSceneForSide(i))) {
+          this.pendingReplacements[i] = true;
+        }
+        // Never install a new scene on a visible face, even after a slow prepare.
+        if (!isVisible && this.pendingReplacements[i]) {
           const new_scene = this.playbook.getSceneForSide(i);
           if (!new_scene) return;
+          this.pendingReplacements[i] = false;
           this.portal.scenes[i].dispose?.();
           this.portal.scenes[i] = new_scene;
           this.portal.children[i].material.scene = new_scene;
@@ -185,6 +302,7 @@ class MainPortalCube {
 
     function render_loop(time_ms) {
       self.controls.update();
+      if (self.userOrbitStarted) intro_complete = true;
 
       if (!intro_complete) {
         const elapsed = start_time === null ? 0 : Math.max(0, time_ms - start_time);
@@ -196,34 +314,35 @@ class MainPortalCube {
 
         if (elapsed >= turn_time) {
           intro_complete = true;
-          setInterval(self.swapScenes.bind(self), 500);
         }
       }
 
-      // Advance when the stage gates pass, without replacing visible scenes.
-      if (intro_complete && self.playbook.isActComplete(self.playbook.getCurrentAct())) {
-        self.swapScenes();
-      }
+      // Track every hidden-face transition, including during rapid user rotations.
+      if (intro_complete && !self.cornellDemo) self.swapScenes();
 
       self.hoverManager.update();
 
       if (self.debug_mode && self.debug_scene_index >= 0 && self.debug_scene_index < 6) {
         renderer.render(portal.scenes[self.debug_scene_index], camera);
       } else {
-        portal.onBeforeRender();
+        renderPortals(scene, camera, renderer);
         renderer.render(scene, camera);
-        if (!self.cornellDemo) {
+        if (self.userOrbitStarted && !self.cornellDemo) {
           portal.children.forEach((face, index) => {
             if (face.isVisible(camera)) self.playbook.recordSideShown(index, portal.scenes[index]);
           });
         }
       }
 
-      // Loading and the first render's shader setup must not consume the intro.
-      if (start_time === null) start_time = performance.now();
+      // The 1.5s intro begins with the first published frame, never preparation.
+      if (start_time === null) {
+        start_time = performance.now();
+        renderer.domElement.style.opacity = '';
+        if (!self.cornellDemo) self.playbook.startPreparation();
+      }
       requestAnimationFrame(render_loop);
     }
-    render_loop();
+    requestAnimationFrame(render_loop);
   }
 }
 

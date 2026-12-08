@@ -102,9 +102,10 @@ if (diffuseColor.a <= 0.0) discard;
     this.materials = materials.map(prepareMaterial);
     object.material = Array.isArray(object.material) ? this.materials : this.materials[0];
 
-    // A line overlay preserves the original cone while its filled faces fall away.
+    // Inset the stationary wireframe so intact faces hide it until they fall away.
     this.wireframe = new THREE.LineSegments(new THREE.WireframeGeometry(source),
       new THREE.LineBasicMaterial({ color: this.materials[0].color, depthWrite: false }));
+    this.wireframe.scale.setScalar(0.98);
     this.wireframe.renderOrder = 1;
     this.wireframe.raycast = () => {};
     object.add(this.wireframe);

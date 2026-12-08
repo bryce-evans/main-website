@@ -3,9 +3,34 @@ import { GLTFLoader } from '../../webgl-portals/modules/three.js/examples/jsm/lo
 import { Line2 } from '../../webgl-portals/modules/three.js/examples/jsm/lines/Line2.js';
 import { LineGeometry } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineMaterial.js';
-import { generateLightPaths } from '../interactions/CornellLightPaths.js';
 
 let cornellAsset;
+let cornellData;
+
+async function loadCornellModel() {
+  const loader = new GLTFLoader();
+  const url = new URL('../../webgl-portals/examples/rsc/models/cornell-box.glb', import.meta.url).href;
+  try {
+    return await loader.loadAsync(url);
+  } catch (error) {
+    const status = error.response?.status;
+    // A dropped connection or temporary server failure must not poison the
+    // shared model cache. Retry once; permanent HTTP/parse errors still surface.
+    if (!(error instanceof TypeError) && status !== 408 && status !== 429 && !(status >= 500)) throw error;
+    return loader.loadAsync(url);
+  }
+}
+
+async function loadCornellPaths() {
+  const url = new URL('../data/cornell-light-paths.json', import.meta.url);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not load Cornell light paths: HTTP ${response.status}`);
+  const paths = await response.json();
+  return paths.map(({ points, rgb }) => ({
+    points: points.map(point => new THREE.Vector3().fromArray(point)),
+    rgb
+  }));
+}
 
 class CornellBoxScene extends THREE.Scene {
   constructor(options = {}) {
@@ -19,7 +44,7 @@ class CornellBoxScene extends THREE.Scene {
     this.endpointRaycaster = new THREE.Raycaster();
     this.portalHits = [];
 
-    const geometry = new LineGeometry().setPositions(new Float32Array(18));
+    const geometry = new LineGeometry().setPositions(new Float32Array(15));
     geometry.instanceCount = 0;
     this.pathLine = new Line2(geometry, new LineMaterial({
       color: 0xffefa0,
@@ -49,17 +74,14 @@ class CornellBoxScene extends THREE.Scene {
     this.endpoint.raycast = () => {};
     this.add(this.pathLine, this.occludedPathLine, this.endpoint);
 
-    this.init();
+    this.ready = this.init();
   }
 
   async init() {
-    // Share the immutable model geometry, texture, and 200 paths across faces.
+    // Share the immutable model geometry, texture, and light paths across faces.
     if (!cornellAsset) {
-      cornellAsset = new GLTFLoader().loadAsync(
-        new URL('../../webgl-portals/examples/rsc/models/cornell-box.glb', import.meta.url).href
-      ).then(gltf => {
+      cornellAsset = Promise.all([loadCornellModel(), loadCornellPaths()]).then(([gltf, paths]) => {
         const model = gltf.scene;
-        const paths = generateLightPaths(model);
         // The GLB's emitter is above its opaque ceiling. Match its footprint
         // on the room-facing underside, leaving the exterior and baked paths intact.
         const emitter = new THREE.Mesh(
@@ -70,19 +92,19 @@ class CornellBoxScene extends THREE.Scene {
         emitter.rotation.x = Math.PI / 2;
         emitter.position.set(0.009, 4.966, -0.0315);
         model.add(emitter);
-        return { model, paths };
+        cornellData = { model, paths };
+        return cornellData;
+      }).catch(error => {
+        cornellAsset = null;
+        throw error;
       });
     }
-    try {
-      const { model, paths } = await cornellAsset;
-      if (this.disposed) return;
-      this.add(model.clone(true));
-      this.paths = paths;
-      this.updateMatrixWorld(true);
-      this.isReady = true;
-    } catch (error) {
-      console.error('Error preparing Cornell Box:', error);
-    }
+    const { model, paths } = cornellData || await cornellAsset;
+    if (this.disposed) return;
+    this.add(model.clone(true));
+    this.paths = paths;
+    this.updateMatrixWorld(true);
+    this.isReady = true;
   }
 
   updatePointerHover(mouse, camera, portal) {
@@ -107,6 +129,10 @@ class CornellBoxScene extends THREE.Scene {
       this.clearPointerHover();
       return null;
     }
+    return this.showPath(nearest);
+  }
+
+  showPath(nearest) {
     if (nearest !== this.activePath) {
       const geometry = this.pathLine.geometry;
       const start = geometry.getAttribute('instanceStart');
@@ -133,6 +159,23 @@ class CornellBoxScene extends THREE.Scene {
     this.occludedPathLine.visible = true;
     this.endpoint.visible = true;
     return nearest;
+  }
+
+  beginWarmup() {
+    const activePath = this.activePath;
+    const pathVisible = this.pathLine.visible;
+    const occludedVisible = this.occludedPathLine.visible;
+    const endpointVisible = this.endpoint.visible;
+    const instanceCount = this.pathLine.geometry.instanceCount;
+    this.showPath(this.paths[0]);
+    return () => {
+      if (activePath) this.showPath(activePath);
+      else this.clearPointerHover();
+      this.pathLine.geometry.instanceCount = instanceCount;
+      this.pathLine.visible = pathVisible;
+      this.occludedPathLine.visible = occludedVisible;
+      this.endpoint.visible = endpointVisible;
+    };
   }
 
   clearPointerHover() {

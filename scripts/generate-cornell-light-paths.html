@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bake Cornell light paths</title>
+  <script type="importmap">
+    { "imports": { "three": "../webgl-portals/modules/three.js/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <p>Development only: load the pristine Cornell GLB and bake its deterministic paths.</p>
+  <p id="status">Generating…</p>
+  <a id="download" hidden download="cornell-light-paths.json">Save to js/data/cornell-light-paths.json</a>
+  <script type="module">
+    import { GLTFLoader } from '../webgl-portals/modules/three.js/examples/jsm/loaders/GLTFLoader.js';
+    import { generateLightPaths } from '../js/interactions/CornellLightPaths.js';
+
+    const status = document.getElementById('status');
+    try {
+      const gltf = await new GLTFLoader().loadAsync('../webgl-portals/examples/rsc/models/cornell-box.glb');
+      const paths = generateLightPaths(gltf.scene);
+      const saved = paths.map(({ points, rgb }) => ({ points: points.map(point => point.toArray()), rgb }));
+      const json = JSON.stringify(saved) + '\n';
+      const restored = JSON.parse(json);
+      const exact = paths.every((path, index) => path.rgb === restored[index].rgb &&
+        path.points.every((point, pointIndex) => point.toArray().every((value, axis) =>
+          Object.is(value, restored[index].points[pointIndex][axis]))));
+      if (!exact) throw new Error('JSON round trip changed a path coordinate or RGB sample');
+      const download = document.getElementById('download');
+      download.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      download.hidden = false;
+      status.textContent = `${paths.length} paths baked; every coordinate and RGB sample survives the JSON round trip exactly.`;
+    } catch (error) {
+      status.textContent = error.stack || error.message;
+      throw error;
+    }
+  </script>
+</body>
+</html>

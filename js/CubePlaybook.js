@@ -3,21 +3,29 @@ import { BoxGeometryScene } from './scenes/BoxGeometryScene.js';
 import { CornellBoxScene } from './scenes/CornellBoxScene.js';
 import { TorusKnotScene } from './scenes/TorusKnotScene.js';
 
+// Keep scene construction and GPU preparation out of the gesture/render call stack.
+function waitForIdle() {
+  return new Promise(resolve => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(resolve, { timeout: 500 });
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 /**
  * Represents a single act in the scene playbook.
  * An act defines:
  * - What type of scenes to generate
- * - Minimum requirements before moving to next act
+ * - Fresh side reveals required within a rolling time window
  */
 class SceneAct {
   constructor(actType, options = {}) {
     this.actType = actType; // 'initial', 'colorful_geo', 'cornell_box', 'knots'
 
-    // Both minimums must pass before either maximum can complete an act.
-    this.min_time = 8000; // milliseconds
-    this.min_sides = 8; // scene generations, including the initial assignments
-    this.max_time = 15000; // elapsed milliseconds from the first loaded display
-    this.max_sides = 21;
+    this.reveal_count = 10;
+    this.reveal_window = 3000; // milliseconds
 
     // Configuration for scene generation
     this.sceneConfigs = options.sceneConfigs || [];
@@ -65,7 +73,7 @@ class SceneAct {
 
 /**
  * Generator class that manages the sequence of scene acts for the cube.
- * Progresses once both minimums and either maximum are reached.
+ * Progresses when enough fresh side scenes are revealed within the time window.
  */
 class CubePlaybook {
   constructor(params = new URLSearchParams()) {
@@ -98,16 +106,11 @@ class CubePlaybook {
         ]
       }),
 
-      // Act 2: Random geometry scenes
-      new SceneAct('colorful_geo'),
-
-      // Act 3: Cornell box scenes
+      // The opening geometry stage advances directly to Cornell.
       new SceneAct('cornell_box'),
-
-      // Act 4: Only knots, with the same minimums and deadline as every act.
-      new SceneAct('knots')
-
-      // Repeat colorful geometry, Cornell, and knots without growing the schedule.
+      new SceneAct('knots'),
+      // Later cycles use random geometry instead of the opening face configuration.
+      new SceneAct('colorful_geo')
     ];
     if (this.sceneOverride) {
       this.schedule = [new SceneAct(this.sceneOverride, {
@@ -118,42 +121,101 @@ class CubePlaybook {
 
     // Current act tracking
     this.currentActIndex = 0;
-    this.actStartTime = null; // starts with the first loaded scene displayed
+    this.stageCooldownUntil = 0;
+    this.currentPool = this.createPool(0);
+    this.nextAct = null;
+    this.preparationRunning = false;
+    this.preparationStarted = false;
+    this.disposed = false;
 
     // Metrics for current act
     this.sidesGenerated = 0;
-    this.uniqueSidesSeen = new Set();
+    this.pendingSideReveals = Array(6).fill(false);
     this.sideActIndices = Array(6).fill(-1);
+    this.revealTimes = [];
+  }
+
+  createPool(index) {
+    return {
+      index,
+      scenes: Array(6).fill(null),
+      generated: 0,
+      assetsReady: false,
+      error: null,
+      cancelled: false
+    };
+  }
+
+  async prepareActAssets(pool) {
+    if (pool.assetsReady) return;
+    if (this.schedule[pool.index].actType === 'knots') await TorusKnotScene.preloadAssets();
+    pool.assetsReady = true;
   }
 
   /**
-   * Get the initial scenes for the cube (called once at startup)
+   * Own initial scenes until all loading, interaction setup and GPU preparation
+   * succeeds. The callback builds the private portal; nothing may render yet.
    */
-  getInitialScenes() {
-    return Array.from({ length: 6 }, (_, index) => {
-      return this.getSceneForSide(index);
-    });
+  async initialize(prepareInitialScenes, prepareScene, onPreparationError) {
+    this.prepareScene = prepareScene;
+    this.onPreparationError = onPreparationError;
+    const scenes = [];
+    try {
+      await this.prepareActAssets(this.currentPool);
+      const count = this.sceneOverride === 'cornell_box' ? 1 : 6;
+      for (let side = 0; side < count; side++) {
+        await waitForIdle();
+        const scene = this.getCurrentAct().generateScene(side, this.currentPool.generated++);
+        scenes.push(scene);
+        await scene.ready;
+        if (scene.isReady === false) throw new Error(`Could not load ${this.getCurrentAct().actType}`);
+      }
+      // The Cornell preview is one room viewed through six faces, not six rooms.
+      if (count === 1)
+        while (scenes.length < 6) scenes.push(scenes[0]);
+      await prepareInitialScenes(scenes);
+      for (let side = 0; side < 6; side++) this.assignSide(side);
+      return scenes;
+    } catch (error) {
+      for (const scene of new Set(scenes)) scene.dispose?.();
+      this.dispose();
+      throw error;
+    }
   }
 
-  /**
-   * Get a scene for a specific side of the cube
-   * @param {number} sideIndex - The index of the cube side (0-5)
-   * @returns {THREE.Scene|null} A current-act scene, or null at the side limit
-   */
-  getSceneForSide(sideIndex) {
-    const act = this.getCurrentAct();
-    if (!this.sceneOverride && this.sidesGenerated >= act.max_sides) return null;
-    const scene = act.generateScene(sideIndex, this.sidesGenerated);
+  assignSide(sideIndex) {
+    this.pendingSideReveals[sideIndex] = true;
     this.sideActIndices[sideIndex] = this.currentActIndex;
     this.sidesGenerated++;
+  }
+
+  /**
+   * Transfer ownership of a fully prepared scene, or keep the installed face.
+   * Per-side slots preserve the initial act's face-specific configurations.
+   */
+  getSceneForSide(sideIndex) {
+    const slot = this.getCurrentAct().actType === 'initial' ? sideIndex :
+      this.currentPool.scenes.findIndex(Boolean);
+    const scene = this.currentPool.scenes[slot];
+    if (!scene) return null;
+    this.currentPool.scenes[slot] = null;
+    this.assignSide(sideIndex);
+    this.schedulePreparation();
     return scene;
   }
 
+  needsSceneForSide(sideIndex) {
+    return this.sideActIndices[sideIndex] !== this.currentActIndex;
+  }
+
   recordSideShown(sideIndex, scene) {
-    if (this.sideActIndices[sideIndex] === this.currentActIndex && scene.isReady !== false) {
-      if (this.actStartTime === null) this.actStartTime = Date.now();
-      this.uniqueSidesSeen.add(sideIndex);
-    }
+    if (!this.pendingSideReveals[sideIndex] || scene.isReady === false) return;
+    this.pendingSideReveals[sideIndex] = false;
+    const now = performance.now();
+    this.pruneReveals(now);
+    this.revealTimes.push(now);
+    // Only the most recent required reveals can affect completion.
+    if (this.revealTimes.length > this.getCurrentAct().reveal_count) this.revealTimes.shift();
   }
 
   /**
@@ -163,34 +225,131 @@ class CubePlaybook {
     return this.schedule[this.currentActIndex];
   }
 
-  /**
-   * Require both minimums, then either the time or generated-side maximum.
-   */
-  isActComplete(act) {
-    if (this.sceneOverride || this.actStartTime === null) return false;
-    const timeElapsed = Date.now() - this.actStartTime;
+  startPreparation() {
+    if (this.preparationStarted || this.disposed) return;
+    this.preparationStarted = true;
+    this.createNextAct();
+    this.schedulePreparation();
+  }
 
-    return timeElapsed >= act.min_time && this.sidesGenerated >= act.min_sides &&
-      (timeElapsed >= act.max_time || this.sidesGenerated >= act.max_sides);
+  createNextAct() {
+    if (this.sceneOverride || this.nextAct) return;
+    const index = this.currentActIndex + 1 < this.schedule.length ? this.currentActIndex + 1 : 1;
+    this.nextAct = this.createPool(index);
+  }
+
+  poolNeedsPreparation(pool) {
+    return pool && !pool.cancelled && !pool.error && pool.scenes.includes(null);
+  }
+
+  schedulePreparation() {
+    if (!this.preparationStarted || this.preparationRunning || this.disposed) return;
+    this.preparationRunning = true;
+    // The worker handles individual failures; this final handler also contains
+    // unexpected scheduler errors instead of creating an unhandled rejection.
+    this.replenishScenes().catch(error => {
+      this.currentPool.error = error;
+      this.reportPreparationError(this.currentPool, error);
+    }).finally(() => {
+      this.preparationRunning = false;
+    });
+  }
+
+  async replenishScenes() {
+    while (!this.disposed) {
+      // At most six current spares, six next-act spares and one in-flight scene.
+      const current = this.poolNeedsPreparation(this.currentPool) ? this.currentPool : null;
+      const next = this.poolNeedsPreparation(this.nextAct) ? this.nextAct : null;
+      // Share turns so rapid replacement cannot starve next-act preparation.
+      const pool = current && (this.lastPreparationPool !== current || !next) ? current : next;
+      if (!pool) return;
+      this.lastPreparationPool = pool;
+      const side = pool.scenes.indexOf(null);
+      const isCurrent = () => !this.disposed && !pool.cancelled &&
+        (pool === this.currentPool || pool === this.nextAct);
+      let scene = null;
+      try {
+        await waitForIdle();
+        if (!isCurrent()) continue;
+        await this.prepareActAssets(pool);
+        if (!isCurrent()) continue;
+        scene = this.schedule[pool.index].generateScene(side, pool.generated++);
+        await scene.ready;
+        if (!isCurrent()) continue;
+        if (scene.isReady === false) throw new Error(`Could not load ${this.schedule[pool.index].actType}`);
+        await this.prepareScene(scene, side, isCurrent);
+        if (!isCurrent()) continue;
+        pool.scenes[side] = scene;
+        scene = null;
+      } catch (error) {
+        if (isCurrent()) {
+          pool.error = error;
+          this.reportPreparationError(pool, error);
+        }
+      } finally {
+        scene?.dispose?.();
+      }
+    }
+  }
+
+  reportPreparationError(pool, error) {
+    console.error(`Error preparing ${this.schedule[pool.index].actType} cube scenes:`, error);
+    this.onPreparationError?.(error, this.schedule[pool.index].actType);
+  }
+
+  discardPool(pool) {
+    if (!pool) return;
+    pool.cancelled = true;
+    for (const scene of pool.scenes) scene?.dispose?.();
+    pool.scenes.fill(null);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.discardPool(this.currentPool);
+    this.discardPool(this.nextAct);
+  }
+
+  /**
+   * Discard reveals outside the rolling window, including while the cube is idle.
+   */
+  pruneReveals(now = performance.now()) {
+    const cutoff = now - this.getCurrentAct().reveal_window;
+    while (this.revealTimes.length && this.revealTimes[0] < cutoff) this.revealTimes.shift();
+  }
+
+  /**
+   * Require fresh, loaded side scenes shown within the rolling time window.
+   */
+  isActComplete() {
+    const now = performance.now();
+    this.pruneReveals(now);
+    return !this.sceneOverride && now >= this.stageCooldownUntil &&
+      this.revealTimes.length >= this.getCurrentAct().reveal_count;
   }
 
   /**
    * Move to the next act in the schedule
    */
   moveToNextAct() {
-    this.currentActIndex++;
-
-    if (this.currentActIndex >= this.schedule.length) this.currentActIndex = 1;
+    if (!this.isActComplete() || !this.nextAct || this.nextAct.error) return false;
+    this.discardPool(this.currentPool);
+    this.currentActIndex = this.nextAct.index;
+    this.currentPool = this.nextAct;
+    this.nextAct = null;
 
     // Reset metrics for new act
-    this.actStartTime = null;
+    this.stageCooldownUntil = performance.now() + 5000;
     this.sidesGenerated = 0;
-    this.uniqueSidesSeen.clear();
-    // A timed act can finish with old scenes still installed. Do not let those
-    // assignments count as new displays when the schedule loops back.
+    this.revealTimes.length = 0;
+    // Old assignments must not count as fresh reveals, even after a full cycle.
+    this.pendingSideReveals.fill(false);
     this.sideActIndices.fill(-1);
+    this.createNextAct();
+    this.schedulePreparation();
 
     console.log('Moving to act:', this.currentActIndex, 'Type:', this.getCurrentAct().actType);
+    return true;
   }
 
   /**
@@ -198,23 +357,27 @@ class CubePlaybook {
    */
   getActInfo() {
     const currentAct = this.getCurrentAct();
-    const timeElapsed = this.actStartTime === null ? 0 : Date.now() - this.actStartTime;
+    this.pruneReveals();
 
     return {
       actIndex: this.currentActIndex,
       actType: currentAct.actType,
-      timeElapsed: timeElapsed,
       sidesGenerated: this.sidesGenerated,
-      uniqueSides: this.uniqueSidesSeen.size,
+      recentReveals: this.revealTimes.length,
+      scenesPrepared: this.currentPool.scenes.filter(Boolean).length,
+      preparationError: this.currentPool.error?.message ?? null,
+      nextAct: this.nextAct ? {
+        actType: this.schedule[this.nextAct.index].actType,
+        status: this.nextAct.error ? 'error' : this.nextAct.scenes.every(Boolean) ? 'ready' : 'loading',
+        scenesPrepared: this.nextAct.scenes.filter(Boolean).length,
+        error: this.nextAct.error?.message ?? null
+      } : null,
       requirements: {
-        min_time: currentAct.min_time,
-        min_sides: currentAct.min_sides,
-        max_time: currentAct.max_time,
-        max_sides: currentAct.max_sides
+        reveal_count: currentAct.reveal_count,
+        reveal_window: currentAct.reveal_window
       },
       progress: {
-        time: currentAct.min_time > 0 ? (timeElapsed / currentAct.min_time * 100).toFixed(1) + '%' : 'N/A',
-        sides: (this.sidesGenerated / currentAct.min_sides * 100).toFixed(1) + '%'
+        reveals: (this.revealTimes.length / currentAct.reveal_count * 100).toFixed(1) + '%'
       }
     };
   }

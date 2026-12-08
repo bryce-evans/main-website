@@ -12,12 +12,29 @@ function layoutPage() {
 $(document).ready(() => {
   $(window).on('resize', layoutPage);
 
-  const cube = new MainPortalCube(document.getElementById('cube-canvas'));
+  const target = document.getElementById('cube-canvas');
   layoutPage();
   document.fonts.ready.then(layoutPage);
-  // Intentional console debugging entry point; page layout does not use it.
-  window.cube_scene = cube;
+  // Preparation errors leave the rest of the page usable, never an empty cube.
   $('#title-name').animate({ opacity: '1' }, 600);
-  cube.render();
-  $('#cube-canvas').animate({ opacity: '1' }, 1000);
+  async function startCube() {
+    try {
+      const cube = new MainPortalCube(target);
+      // Intentional console debugging entry point; page layout does not use it.
+      window.cube_scene = cube;
+      await cube.ready;
+      cube.render();
+      $('#cube-canvas').animate({ opacity: '1' }, 1000);
+    } catch (error) {
+      console.error('Could not start portal cube:', error);
+      target.setAttribute('aria-busy', 'false');
+      target.querySelector('canvas')?.remove();
+      const message = document.createElement('p');
+      message.setAttribute('role', 'status');
+      message.textContent = 'The interactive cube could not load. Reload the page to try again.';
+      target.appendChild(message);
+      target.style.opacity = '1';
+    }
+  }
+  startCube();
 });

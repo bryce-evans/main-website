@@ -17,6 +17,8 @@ class PortalHoverManager {
     this.previousMousePosition = { x: -100000, y: -100000 };
     this.mouseHasEntered = false;
     this.previousMouseTime = 0;
+    this.proximityMousePosition = { x: -100000, y: -100000 };
+    this.proximityPointerActive = false;
 
     this.hoveredObject = null;
     this.previousHovered = null;
@@ -57,11 +59,31 @@ class PortalHoverManager {
       if (this.hoveredObject) {
         this.findSceneForObject(this.hoveredObject)?.handleClick?.(this.hoveredObject);
       }
+      if (event.pointerType === 'touch') this.clearHover();
     });
 
-    canvas.addEventListener('mousemove', (e) => {
-      this.onMouseMove(e);
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.isPrimary && e.pointerType !== 'touch') this.onMouseMove(e);
     });
+
+    // Knot cutouts use page-wide proximity, independently of canvas picking.
+    // Keep off-canvas coordinates unclamped so the shader circle moves naturally.
+    const updateProximity = (event) => {
+      if (!event.isPrimary) return;
+      this.proximityPointerActive = event.pointerType !== 'touch';
+      if (!this.proximityPointerActive) return;
+      const rect = canvas.getBoundingClientRect();
+      this.proximityMousePosition.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      this.proximityMousePosition.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    };
+    window.addEventListener('pointermove', updateProximity);
+    window.addEventListener('pointerdown', updateProximity);
+    const clearPageHover = () => {
+      this.proximityPointerActive = false;
+      this.clearHover();
+    };
+    document.addEventListener('pointerleave', clearPageHover);
+    window.addEventListener('blur', clearPageHover);
 
     canvas.addEventListener('mouseleave', () => {
       this.clearHover();
@@ -70,6 +92,7 @@ class PortalHoverManager {
 
   cancelPointerGesture() {
     this.press = null;
+    this.proximityPointerActive = false;
     this.clearHover();
   }
 
@@ -137,6 +160,13 @@ class PortalHoverManager {
   updateJiggleAnimations() {
     const deltaTime = Math.min(this.clock.getDelta(), 0.05);
     const now = performance.now() / 1000;
+    const canvas = this.renderer.domElement;
+    const aspect = canvas.clientWidth / canvas.clientHeight;
+    // The orthographic camera projects a camera-facing cube side into NDC.
+    // Use that length, not a foreshortened edge, so orbiting preserves the radius.
+    const proximityRadius = (this.portalCube?.size ?? 0) * 0.5 *
+      this.camera.projectionMatrix.elements[5];
+    const proximityPointer = this.proximityPointerActive ? this.proximityMousePosition : null;
 
     // Delegate animation updates to main scene if it has the method
     if (typeof this.scene.updateAnimations === 'function') {
@@ -146,6 +176,7 @@ class PortalHoverManager {
     // Delegate animation updates to portal scenes if they have the method
     if (this.portalCube && this.portalCube.scenes) {
       this.portalCube.scenes.forEach(portalScene => {
+        portalScene?.updatePointerProximity?.(proximityPointer, aspect, proximityRadius);
         if (portalScene && typeof portalScene.updateAnimations === 'function') {
           portalScene.updateAnimations(deltaTime, now);
         }
@@ -160,6 +191,7 @@ class PortalHoverManager {
     this.hoveredFaceIndex = null;
 
     // Raycast from camera through mouse position
+    this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.mousePosition, this.camera);
     let intersects = this.raycaster.intersectObjects(this.scene.children, true);
 
