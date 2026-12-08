@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 let environment;
-let knotGeometry;
+const knotGeometries = new Map();
 const SLICE_COUNT = 4;
 const WAVE_SECONDS = 2.8;
 const ROTATION_SPEED = 2 * Math.PI / 60;
@@ -24,7 +24,14 @@ class TorusKnotScene extends THREE.Scene {
       environment.colorSpace = THREE.SRGBColorSpace;
     }
     this.environment = environment;
-    if (!knotGeometry) knotGeometry = new THREE.TorusKnotGeometry(0.36, 0.12, 192, 32);
+    const p = options.p ?? 2;
+    const q = options.q ?? 3;
+    const geometryKey = `${p},${q}`;
+    let knotGeometry = knotGeometries.get(geometryKey);
+    if (!knotGeometry) {
+      knotGeometry = new THREE.TorusKnotGeometry(0.36, 0.12, 192, 32, p, q);
+      knotGeometries.set(geometryKey, knotGeometry);
+    }
 
     this.slicePlanes = Array.from({ length: SLICE_COUNT * 2 }, (_, index) =>
       new THREE.Vector4(0, index % 2 === 0 ? 1 : -1, 0, 0));

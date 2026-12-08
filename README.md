@@ -225,6 +225,12 @@ entry and movement with object-local hit coordinates.
 import `three` rather than relying on a page-created global. For console
 inspection, `window.cube_scene` exposes the running controller.
 
+The opening cube turn runs for **1.5 seconds**, using cubic ease-out over a fixed
+**5-radian** arc. Its clock starts after the first cube render, so module loading
+and initial shader setup do not consume the animation. The final camera angle is
+clamped to **0.62 radians**, and scene swapping starts only after the intro ends.
+The `?scene=cornell_box` preview skips the opening turn.
+
 ### Mobile gesture recovery and scene lifetime
 
 `OrbitGestureRecovery` tracks gestures independently of OrbitControls. Unexpected
@@ -240,45 +246,75 @@ their generated geometry/materials, including interaction overlays and picking
 proxies; caller-supplied box objects remain borrowed. Cornell scenes release only
 their own light-path overlays and endpoint marker, not the shared model assets.
 A retired Cornell scene cannot attach its model after an asynchronous load.
-The knot's geometry and environment map also stay shared. These ownership rules
-keep GPU allocations bounded during repeated rotations and scene changes.
+Knot geometries are cached by `(p, q)` and the environment map stays shared.
+The normal playbook samples from the 49 `(p, q)` pairs with both values in `1–7`,
+keeping cached GPU geometry bounded during repeated rotations and scene changes.
 
 ### Portal scene progression
 
-`CubePlaybook` owns the sequence: opening colored boxes and procedural shapes →
-procedural shapes only → Cornell boxes → procedural shapes plus metallic knots.
-The last two acts repeat. Scenes change only after their portal face turns away.
+`CubePlaybook` opens with colored boxes and procedural shapes, then loops through
+**colorful geometry → Cornell boxes → metallic knots → colorful geometry**.
+Every stage, including the opening stage, uses the same completion rule:
 
-Every Cornell act requires the main room view first: `firstSide: 4` selects the
-cube's +Z portal, looking into the room's open front. The other five faces keep
-their previous scenes until that front scene has loaded and been displayed.
-Only then can Cornell walls replace hidden faces. This gate resets on every
-return to the Cornell act; generating or loading the front alone does not open it.
+**Both minimums must be met: 8 seconds AND 8 generated sides. Then either
+maximum completes the stage: 15 seconds OR 21 generated sides.**
 
-The two opening acts still wait for all six assigned faces to be displayed.
-Afterward, both gates for each timed act must pass:
+Equivalently: `time >= 8s && sides >= 8 && (time >= 15s || sides >= 21)`.
+Minimums take precedence: reaching 15 seconds with fewer than eight generated
+sides waits for more sides instead of skipping the stage. At 21 sides, generation
+pauses until the eight-second minimum is met; existing scenes stay installed.
 
-- **Cornell:** all replacements are Cornell scenes for at least **8 seconds** and
-  until at least **4 distinct faces** have displayed a loaded Cornell scene.
-- **Non-Cornell:** all replacements are procedural shapes or metallic knots for
-  at least **8 seconds** and until at least **18 replacement events** have
-  generated non-Cornell scenes. Repeated replacements of the same face count;
-  this is not a distinct-face requirement.
+Time is elapsed wall time from the first loaded scene displayed, not accumulated
+visible time. The opening stage's six initial assignments count toward its side
+totals; repeated replacements of the same face also count. This is not a
+distinct-face requirement or a count of faces actually viewed.
 
-Each timer starts when the act's first loaded scene is displayed, not when a
-hidden scene is generated. Timed acts allow repeated replacements while waiting
-for the other gate. The next replacement after both gates pass advances the act.
-Existing visible scenes are not forcibly removed; they change when turned away.
-Timers, counts, and assignment tracking reset on every act, so leftover scenes
-from an earlier cycle do not count as new displays.
-`getActInfo()` reports elapsed display time, generated replacements, and distinct
-ready faces shown.
+Visible faces are never replaced. On stage completion, only hidden faces are
+prepared with the next stage's scenes. Remaining faces refresh after turning
+away, so new scenes are revealed face by face as you orbit rather than popping
+into view together. Completion is checked every animation frame: passing the
+stage gates advances the schedule, not the visible contents of the cube. If the
+cube stays still, its visible faces remain unchanged and the next stage's timer
+waits until one of its loaded scenes is actually revealed.
+
+Timers, counts, and assignment tracking reset on every stage, so leftover scenes
+from an earlier cycle do not count as new displays. `getActInfo()` reports elapsed
+time, generated sides, distinct ready faces shown, and the
+`min_time: 8000`, `min_sides: 8`, `max_time: 15000`, and `max_sides: 21` thresholds.
+
+### URL scene selection
+
+Without a `scene` query parameter, the normal playbook runs. These overrides
+keep the selected scene family active instead of advancing through the playbook:
+
+| Query | Scene |
+| --- | --- |
+| `?scene=cornell_box` | One shared Cornell room across all six faces, facing its open front |
+| `?scene=colorful_geo` | Random colorful geometry on every face |
+| `?scene=colorful_geo.cone` | Only colorful cones |
+| `?scene=knots` | Only metallic knots, with varying windings |
+| `?scene=knots&p=3&q=5` | Only knots with the specified winding |
+
+Specific colorful shapes are `box`, `cone`, `dodecahedron`, `icosahedron`,
+`tetrahedron`, and `torus`. Colorful and knot previews still replace hidden faces
+as you orbit; the Cornell preview keeps its shared room. Unknown scene or shape
+selectors fall back to the normal playbook. Explicit `p` and `q` are positive
+safe integers; missing or invalid values default to `2` and `3`, respectively.
+
 
 ### Metallic torus knot
 
-After the first complete Cornell act, the random scene pool includes
-`js/scenes/TorusKnotScene.js` with a **1-in-7** chance alongside the six procedural
-geometry types. Opening faces and the first random act never contain knots.
+The post-Cornell act contains only `js/scenes/TorusKnotScene.js`. The first knot
+generated in each knot act uses the original **p = 2, q = 3** trefoil. Subsequent
+knots independently sample integers **p and q from 1 through 7**, both biased
+toward `1`: `p = 1 + floor(7 * U²)` and `q = 1 + floor(7 * V²)`, where `U` and
+`V` are independent uniform samples in `[0, 1)`. Each winding has about a **38%**
+chance of being `1`. Squaring favors lower values; taking a cube root would
+instead favor higher values. Repeated and non-coprime pairs are allowed so
+sampling does not distort these distributions. Values of `1` can produce
+unknotted loops.
+Explicit URL winding parameters pin the preview instead of randomizing it.
+Opening faces and colorful-geometry acts never contain knots.
 Its solid background uses the geometry palette's random hue, **100% saturation,
 60% lightness**. A smooth, fully metallic `MeshStandardMaterial` reflects the
 bundled Three.js Pisa cubemap, shared across knot scenes. The knot is scaled 20%
@@ -326,9 +362,9 @@ visible from inside the room without changing the baked illumination, original
 top-side square, or precomputed hover paths.
 
 For an immediate local demo, run `npm run serve -- 8766` and open
-**http://127.0.0.1:8766/?scene=cornell**. This view shares one Cornell scene across
+**http://127.0.0.1:8766/?scene=cornell_box**. This view shares one Cornell scene across
 all six faces, starts facing the room, and disables automatic scene replacement.
-Hover to explore paths; drag to orbit. The URL without `?scene=cornell` retains the
+Hover to explore paths; drag to orbit. The URL without `?scene=cornell_box` retains the
 normal playbook, with the same hover interaction when Cornell scenes appear.
 
 ### Portal dependency boundary

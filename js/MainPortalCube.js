@@ -22,7 +22,8 @@ class MainPortalCube {
     target = target || document.body;
     const width = target.offsetWidth;
     const height = target.offsetHeight;
-    this.cornellDemo = new URLSearchParams(window.location.search).get('scene') === 'cornell';
+    this.playbook = new CubePlaybook(new URLSearchParams(window.location.search));
+    this.cornellDemo = this.playbook.sceneOverride === 'cornell_box';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setClearColor(0xffffff, 0);
@@ -69,13 +70,7 @@ class MainPortalCube {
 
          */
 
-    // Create scene playbook to manage scene progression
-    this.playbook = new CubePlaybook();
-
     // Get initial scenes from playbook
-    if (this.cornellDemo) {
-      this.playbook.currentActIndex = this.playbook.schedule.findIndex(act => act.actType === 'cornell');
-    }
     const cube_scenes = this.cornellDemo ?
       Array(6).fill(this.playbook.getCurrentAct().generateScene(0)) :
       this.playbook.getInitialScenes();
@@ -165,10 +160,13 @@ class MainPortalCube {
     this.seen = this.portal.children.map(face => face.isVisible(this.camera));
 
     this.swapScenes = function() {
+      const advanceAct = this.playbook.isActComplete(this.playbook.getCurrentAct());
+      if (advanceAct) this.playbook.moveToNextAct();
       const visible = this.portal.children.map(face => face.isVisible(this.camera));
 
       const swapIfNeeded = (isVisible, i) => {
-        if (!isVisible && this.seen[i]) {
+        // Queue the new act only behind the cube; never replace a visible face.
+        if (!isVisible && (advanceAct || this.seen[i])) {
           const new_scene = this.playbook.getSceneForSide(i);
           if (!new_scene) return;
           this.portal.scenes[i].dispose?.();
@@ -180,65 +178,39 @@ class MainPortalCube {
       this.seen = visible;
     }
 
-    // Delay scene swapping until after initial rotation animation
-    if (!this.cornellDemo) {
-      setTimeout(() => {
-        setInterval(this.swapScenes.bind(this), 500);
-      }, turn_time);
-    }
-
     // Used to rotate the cube automatically.
     const distance = Math.sqrt(camera.position.x * camera.position.x + camera.position.z * camera.position.z);
-    let rotation = Math.atan(camera.position.x / camera.position.z);
-
-    var start_time = 0.0;
+    let start_time = null;
+    let intro_complete = this.cornellDemo;
 
     function render_loop(time_ms) {
-
       self.controls.update();
+
+      if (!intro_complete) {
+        const elapsed = start_time === null ? 0 : Math.max(0, time_ms - start_time);
+        const progress = 1 - Math.min(elapsed / turn_time, 1);
+        const angle = progress * progress * progress * turn_angle + 0.62;
+        camera.position.x = Math.cos(angle) * distance;
+        camera.position.z = Math.sin(angle) * distance;
+        camera.lookAt(0, 0, 0);
+
+        if (elapsed >= turn_time) {
+          intro_complete = true;
+          setInterval(self.swapScenes.bind(self), 500);
+        }
+      }
+
+      // Advance when the stage gates pass, without replacing visible scenes.
+      if (intro_complete && self.playbook.isActComplete(self.playbook.getCurrentAct())) {
+        self.swapScenes();
+      }
+
       self.hoverManager.update();
-
-      requestAnimationFrame(render_loop);
-
-      // const turn_speed = 0.007;
-      // portal.rotation.y -= turn_speed;
-      // for(const p of portal.scenes){
-      //   p.rotation.y -= turn_speed;
-      // }
 
       if (self.debug_mode && self.debug_scene_index >= 0 && self.debug_scene_index < 6) {
         renderer.render(portal.scenes[self.debug_scene_index], camera);
       } else {
         portal.onBeforeRender();
-        renderer.render(scene, camera);
-      }
-
-      if (!self.cornellDemo && time_ms - start_time < turn_time) {
-        console.log(time_ms);
-        time_ms = Math.max(0, time_ms - start_time);
-
-        var delta = Math.sqrt(1 - time_ms / turn_time) * 0.014;
-        rotation += delta;
-        console.log(rotation);
-
-        var new_x = Math.sin(rotation) * distance;
-        var new_z = Math.cos(rotation) * distance;
-
-        camera.position.x = new_x;
-        camera.position.z = new_z;
-
-        // Runs from 1-0, decellerating
-        let progress = 1 - time_ms / turn_time;
-        // cubic looks better  ¯\_(ツ)_/¯
-        let deccel = progress * progress * progress;
-        let end_angle = deccel * turn_angle + 0.62;
-        camera.position.x = Math.cos(end_angle) * distance;
-        camera.position.z = Math.sin(end_angle) * distance;
-
-        camera.lookAt(new THREE.Vector3(0, 0, 0));
-      }
-
-      if (!self.debug_mode || self.debug_scene_index === -1) {
         renderer.render(scene, camera);
         if (!self.cornellDemo) {
           portal.children.forEach((face, index) => {
@@ -246,6 +218,10 @@ class MainPortalCube {
           });
         }
       }
+
+      // Loading and the first render's shader setup must not consume the intro.
+      if (start_time === null) start_time = performance.now();
+      requestAnimationFrame(render_loop);
     }
     render_loop();
   }
