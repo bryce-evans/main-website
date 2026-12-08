@@ -25,11 +25,22 @@ async function loadCornellPaths() {
   const url = new URL('../data/cornell-light-paths.json', import.meta.url);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Could not load Cornell light paths: HTTP ${response.status}`);
-  const paths = await response.json();
-  return paths.map(({ points, rgb }) => ({
-    points: points.map(point => new THREE.Vector3().fromArray(point)),
-    rgb
+  const dataset = await response.json();
+  if (dataset.version !== 2 || !Array.isArray(dataset.points) || !dataset.points.length ||
+    !Number.isInteger(dataset.metadata?.maxBounces) || dataset.metadata.maxBounces < 0) {
+    throw new Error('Cornell light paths require the version 2 sampled-point dataset');
+  }
+  let maxPathVertices = dataset.metadata.maxBounces + 2;
+  const points = dataset.points.map(point => ({
+    ...point,
+    position: new THREE.Vector3().fromArray(point.position),
+    normal: new THREE.Vector3().fromArray(point.normal),
+    paths: point.paths.map(path => {
+      maxPathVertices = Math.max(maxPathVertices, path.points.length);
+      return { ...path, points: path.points.map(vertex => new THREE.Vector3().fromArray(vertex)) };
+    })
   }));
+  return { points, metadata: dataset.metadata, maxPathVertices };
 }
 
 class CornellBoxScene extends THREE.Scene {
@@ -38,151 +49,242 @@ class CornellBoxScene extends THREE.Scene {
     this.size = options.size || 5;
     this.isReady = false;
     this.disposed = false;
-    this.paths = [];
-    this.activePath = null;
+    this.points = [];
+    this.activePoint = null;
+    this.pathLines = [];
+    this.model = null;
+    this.occluderTriangles = [];
     this.projectedPoint = new THREE.Vector3();
     this.endpointRaycaster = new THREE.Raycaster();
-    this.portalHits = [];
-
-    const geometry = new LineGeometry().setPositions(new Float32Array(15));
-    geometry.instanceCount = 0;
-    this.pathLine = new Line2(geometry, new LineMaterial({
-      color: 0xffefa0,
-      linewidth: 0.06,
-      worldUnits: true,
-      depthTest: true,
-      depthWrite: false,
-      toneMapped: false
-    }));
-    // Complementary depth tests split the same path at the actual room depth.
-    this.occludedPathLine = new Line2(geometry, this.pathLine.material.clone());
-    this.occludedPathLine.material.depthFunc = THREE.GreaterDepth;
-    this.occludedPathLine.material.dashed = true;
-    this.occludedPathLine.material.dashSize = 0.18;
-    this.occludedPathLine.material.gapSize = 0.14;
-    this.pathLine.computeLineDistances();
-    for (const line of [this.pathLine, this.occludedPathLine]) {
-      line.frustumCulled = false;
-      line.renderOrder = 10;
-      line.visible = false;
-      line.raycast = () => {};
-    }
+    this.portalNormal = new THREE.Vector3();
+    this.frontNormal = new THREE.Vector3();
+    this.triangleA = new THREE.Vector3();
+    this.triangleB = new THREE.Vector3();
+    this.triangleC = new THREE.Vector3();
+    this.rayHit = new THREE.Vector3();
     this.endpoint = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8),
       new THREE.MeshBasicMaterial({ color: 0xffefa0, depthTest: false, depthWrite: false, toneMapped: false }));
     this.endpoint.renderOrder = 11;
     this.endpoint.visible = false;
     this.endpoint.raycast = () => {};
-    this.add(this.pathLine, this.occludedPathLine, this.endpoint);
-
+    this.add(this.endpoint);
     this.ready = this.init();
   }
 
   async init() {
-    // Share the immutable model geometry, texture, and light paths across faces.
+    // Cached model geometry, textures and sampled data are borrowed by each face.
     if (!cornellAsset) {
-      cornellAsset = Promise.all([loadCornellModel(), loadCornellPaths()]).then(([gltf, paths]) => {
+      cornellAsset = Promise.all([loadCornellModel(), loadCornellPaths()]).then(([gltf, dataset]) => {
         const model = gltf.scene;
-        // The GLB's emitter is above its opaque ceiling. Match its footprint
-        // on the room-facing underside, leaving the exterior and baked paths intact.
-        const emitter = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.39, 2.385),
-          new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
-        );
-        emitter.name = 'CeilingLightUnderside';
-        emitter.rotation.x = Math.PI / 2;
-        emitter.position.set(0.009, 4.966, -0.0315);
-        model.add(emitter);
-        cornellData = { model, paths };
+        // The exported Blender geometry is cubic; browser placement is uniform.
+        // Trace data retains its original physical coordinates. The GLB records
+        // the geometry correction so receivers, normals and paths stay aligned.
+        const bounds = new THREE.Box3().setFromObject(model);
+        const size = bounds.getSize(new THREE.Vector3());
+        const scale = 10 / size.x;
+        const offset = bounds.getCenter(new THREE.Vector3()).multiplyScalar(-scale);
+        const placement = new THREE.Matrix4().makeScale(scale, scale, scale);
+        placement.setPosition(offset);
+        model.applyMatrix4(placement);
+        const traceScale = new THREE.Vector3().fromArray(model.userData.traceSourceToModelScale);
+        const renderTransform = placement.clone().scale(traceScale);
+        const normalTransform = new THREE.Matrix3().getNormalMatrix(renderTransform);
+        for (const point of dataset.points) {
+          point.position.applyMatrix4(renderTransform);
+          point.normal.applyMatrix3(normalTransform).normalize();
+          for (const path of point.paths) {
+            for (const vertex of path.points) vertex.applyMatrix4(renderTransform);
+          }
+        }
+        cornellData = { model, ...dataset, renderTransform };
         return cornellData;
       }).catch(error => {
         cornellAsset = null;
         throw error;
       });
     }
-    const { model, paths } = cornellData || await cornellAsset;
+    const { model, points, metadata, maxPathVertices, renderTransform } = cornellData || await cornellAsset;
     if (this.disposed) return;
-    this.add(model.clone(true));
-    this.paths = paths;
+    this.model = model.clone(true);
+    this.add(this.model);
+    this.points = points;
+    this.metadata = metadata;
+    this.renderTransform = renderTransform;
+    for (const color of [0xffefa0, 0x82e6ff, 0xff9ed2]) {
+      const geometry = new LineGeometry().setPositions(new Float32Array(maxPathVertices * 3));
+      geometry.instanceCount = 0;
+      const solid = new Line2(geometry, new LineMaterial({
+        color,
+        linewidth: 0.045,
+        worldUnits: true,
+        depthTest: true,
+        depthWrite: false,
+        toneMapped: false
+      }));
+      // Complementary depth tests split each actual path at room/object depth.
+      const occluded = new Line2(geometry, solid.material.clone());
+      occluded.material.depthFunc = THREE.GreaterDepth;
+      occluded.material.dashed = true;
+      occluded.material.dashSize = 0.18;
+      occluded.material.gapSize = 0.14;
+      solid.computeLineDistances();
+      for (const line of [solid, occluded]) {
+        line.frustumCulled = false;
+        line.renderOrder = 10;
+        line.visible = false;
+        line.raycast = () => {};
+        this.add(line);
+      }
+      this.pathLines.push({ solid, occluded });
+    }
     this.updateMatrixWorld(true);
+    // Static, opaque model triangles only: exclude all overlay lines and markers.
+    // Cache world vertices once so endpoint visibility needs no hit-object allocation.
+    this.model.traverse(object => {
+      if (!object.isMesh) return;
+      const positions = object.geometry.getAttribute('position');
+      const indices = object.geometry.index;
+      const count = indices ? indices.count : positions.count;
+      for (let index = 0; index < count; index++) {
+        this.occluderTriangles.push(new THREE.Vector3()
+          .fromBufferAttribute(positions, indices ? indices.getX(index) : index)
+          .applyMatrix4(object.matrixWorld));
+      }
+    });
     this.isReady = true;
   }
 
+  acceptsPointerHover(portal) {
+    if (!this.isReady || !portal) return false;
+    const normals = portal.geometry.getAttribute('normal');
+    if (!normals) return false;
+    this.portalNormal.fromBufferAttribute(normals, 0).transformDirection(portal.matrixWorld);
+    this.frontNormal.set(0, 0, 1).transformDirection(this.matrixWorld);
+    // Portal and scene use the same world camera; only the open +Z face picks.
+    return this.portalNormal.dot(this.frontNormal) > 0.999;
+  }
+
+  rayHitsPortal(portal) {
+    const positions = portal.geometry.getAttribute('position');
+    const indices = portal.geometry.index;
+    const count = indices ? indices.count : positions.count;
+    for (let index = 0; index < count; index += 3) {
+      this.triangleA.fromBufferAttribute(positions, indices ? indices.getX(index) : index)
+        .applyMatrix4(portal.matrixWorld);
+      this.triangleB.fromBufferAttribute(positions, indices ? indices.getX(index + 1) : index + 1)
+        .applyMatrix4(portal.matrixWorld);
+      this.triangleC.fromBufferAttribute(positions, indices ? indices.getX(index + 2) : index + 2)
+        .applyMatrix4(portal.matrixWorld);
+      if (this.endpointRaycaster.ray.intersectTriangle(
+          this.triangleA, this.triangleB, this.triangleC, true, this.rayHit)) return true;
+    }
+    return false;
+  }
+
+  isEndpointVisible(point) {
+    const ray = this.endpointRaycaster.ray;
+    if (point.normal.dot(ray.direction) >= -0.00001) return false;
+    // Let the endpoint's own surface hit pass, but not a nearer wall or block.
+    const endpointDistance = ray.origin.distanceTo(point.position) - 0.002;
+    const vertices = this.occluderTriangles;
+    for (let index = 0; index < vertices.length; index += 3) {
+      if (ray.intersectTriangle(vertices[index], vertices[index + 1], vertices[index + 2], false, this.rayHit) &&
+        ray.origin.distanceTo(this.rayHit) < endpointDistance) return false;
+    }
+    return true;
+  }
+
   updatePointerHover(mouse, camera, portal) {
+    if (!this.acceptsPointerHover(portal)) {
+      this.clearPointerHover();
+      return null;
+    }
     let nearest = null;
     let distance = Infinity;
-    for (const path of this.paths) {
-      this.projectedPoint.copy(path.points[path.points.length - 1]).project(camera);
-      if (this.projectedPoint.z < -1 || this.projectedPoint.z > 1) continue;
+    for (let index = 0; index < this.points.length; index++) {
+      const point = this.points[index];
+      this.projectedPoint.copy(point.position).project(camera);
+      if (this.projectedPoint.z < -1 || this.projectedPoint.z > 1 ||
+        Math.abs(this.projectedPoint.x) > 1 || Math.abs(this.projectedPoint.y) > 1) continue;
       const dx = (this.projectedPoint.x - mouse.x) * (camera.right - camera.left);
       const dy = (this.projectedPoint.y - mouse.y) * (camera.top - camera.bottom);
       const candidateDistance = dx * dx + dy * dy;
       if (candidateDistance >= distance) continue;
-      // Keep the endpoint inside the hovered face, not clipped by its edge.
       this.endpointRaycaster.setFromCamera(this.projectedPoint, camera);
-      this.portalHits.length = 0;
-      this.endpointRaycaster.intersectObject(portal, false, this.portalHits);
-      if (!this.portalHits.length) continue;
+      if (!this.rayHitsPortal(portal) || !this.isEndpointVisible(point)) continue;
       distance = candidateDistance;
-      nearest = path;
+      nearest = point;
     }
     if (!nearest) {
       this.clearPointerHover();
       return null;
     }
-    return this.showPath(nearest);
+    return this.showPoint(nearest);
   }
 
-  showPath(nearest) {
-    if (nearest !== this.activePath) {
-      const geometry = this.pathLine.geometry;
-      const start = geometry.getAttribute('instanceStart');
-      const end = geometry.getAttribute('instanceEnd');
-      const distanceStart = geometry.getAttribute('instanceDistanceStart');
-      const distanceEnd = geometry.getAttribute('instanceDistanceEnd');
-      let distance = 0;
-      for (let index = 0; index < nearest.points.length - 1; index++) {
-        const a = nearest.points[index];
-        const b = nearest.points[index + 1];
-        start.setXYZ(index, a.x, a.y, a.z);
-        end.setXYZ(index, b.x, b.y, b.z);
-        distanceStart.setX(index, distance);
-        distance += a.distanceTo(b);
-        distanceEnd.setX(index, distance);
+  showPoint(point) {
+    if (point !== this.activePoint) {
+      for (let slot = 0; slot < this.pathLines.length; slot++) {
+        const { solid, occluded } = this.pathLines[slot];
+        const path = point.paths[slot];
+        solid.visible = occluded.visible = !!path;
+        const geometry = solid.geometry;
+        geometry.instanceCount = path ? path.points.length - 1 : 0;
+        if (!path) continue;
+        const start = geometry.getAttribute('instanceStart');
+        const end = geometry.getAttribute('instanceEnd');
+        const distanceStart = geometry.getAttribute('instanceDistanceStart');
+        const distanceEnd = geometry.getAttribute('instanceDistanceEnd');
+        let distance = 0;
+        for (let index = 0; index < path.points.length - 1; index++) {
+          const a = path.points[index];
+          const b = path.points[index + 1];
+          start.setXYZ(index, a.x, a.y, a.z);
+          end.setXYZ(index, b.x, b.y, b.z);
+          distanceStart.setX(index, distance);
+          distance += a.distanceTo(b);
+          distanceEnd.setX(index, distance);
+        }
+        start.data.needsUpdate = true;
+        distanceStart.data.needsUpdate = true;
       }
-      start.data.needsUpdate = true;
-      distanceStart.data.needsUpdate = true;
-      geometry.instanceCount = nearest.points.length - 1;
-      this.endpoint.position.copy(nearest.points[nearest.points.length - 1]);
-      this.activePath = nearest;
+      this.endpoint.position.copy(point.position);
+      this.activePoint = point;
     }
-    this.pathLine.visible = true;
-    this.occludedPathLine.visible = true;
     this.endpoint.visible = true;
-    return nearest;
+    return point;
   }
 
   beginWarmup() {
-    const activePath = this.activePath;
-    const pathVisible = this.pathLine.visible;
-    const occludedVisible = this.occludedPathLine.visible;
+    const activePoint = this.activePoint;
     const endpointVisible = this.endpoint.visible;
-    const instanceCount = this.pathLine.geometry.instanceCount;
-    this.showPath(this.paths[0]);
+    const state = this.pathLines.map(({ solid, occluded }) => [solid.visible, occluded.visible, solid.geometry.instanceCount]);
+    let sample = this.points[0];
+    for (const point of this.points) {
+      if (point.paths.length > sample.paths.length) sample = point;
+    }
+    this.showPoint(sample);
+    // Compile both depth passes of every slot, even if this sample has no paths.
+    for (const { solid, occluded } of this.pathLines) solid.visible = occluded.visible = true;
     return () => {
-      if (activePath) this.showPath(activePath);
+      if (activePoint) this.showPoint(activePoint);
       else this.clearPointerHover();
-      this.pathLine.geometry.instanceCount = instanceCount;
-      this.pathLine.visible = pathVisible;
-      this.occludedPathLine.visible = occludedVisible;
+      this.pathLines.forEach(({ solid, occluded }, index) => {
+        solid.visible = state[index][0];
+        occluded.visible = state[index][1];
+        solid.geometry.instanceCount = state[index][2];
+      });
       this.endpoint.visible = endpointVisible;
     };
   }
 
   clearPointerHover() {
-    this.pathLine.visible = false;
-    this.occludedPathLine.visible = false;
+    for (let index = 0; index < this.pathLines.length; index++) {
+      this.pathLines[index].solid.visible = false;
+      this.pathLines[index].occluded.visible = false;
+    }
     this.endpoint.visible = false;
-    this.activePath = null;
+    this.activePoint = null;
   }
 
   dispose() {
@@ -190,12 +292,15 @@ class CornellBoxScene extends THREE.Scene {
     this.disposed = true;
     this.isReady = false;
     this.clearPointerHover();
-    this.paths = [];
-    this.portalHits.length = 0;
-    // Both lines share one geometry; the cached model and paths are borrowed.
-    this.pathLine.geometry.dispose();
-    this.pathLine.material.dispose();
-    this.occludedPathLine.material.dispose();
+    this.points = [];
+    this.occluderTriangles.length = 0;
+    // Each pair owns one geometry; cached model geometry/textures remain borrowed.
+    for (const { solid, occluded } of this.pathLines) {
+      solid.geometry.dispose();
+      solid.material.dispose();
+      occluded.material.dispose();
+    }
+    this.pathLines.length = 0;
     this.endpoint.geometry.dispose();
     this.endpoint.material.dispose();
   }

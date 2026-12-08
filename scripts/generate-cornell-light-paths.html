@@ -1,39 +1,232 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
-  <title>Bake Cornell light paths</title>
-  <script type="importmap">
-    { "imports": { "three": "../webgl-portals/modules/three.js/build/three.module.js" } }
-  </script>
-</head>
-<body>
-  <p>Development only: load the pristine Cornell GLB and bake its deterministic paths.</p>
-  <p id="status">Generating…</p>
-  <a id="download" hidden download="cornell-light-paths.json">Save to js/data/cornell-light-paths.json</a>
-  <script type="module">
-    import { GLTFLoader } from '../webgl-portals/modules/three.js/examples/jsm/loaders/GLTFLoader.js';
-    import { generateLightPaths } from '../js/interactions/CornellLightPaths.js';
-
-    const status = document.getElementById('status');
-    try {
-      const gltf = await new GLTFLoader().loadAsync('../webgl-portals/examples/rsc/models/cornell-box.glb');
-      const paths = generateLightPaths(gltf.scene);
-      const saved = paths.map(({ points, rgb }) => ({ points: points.map(point => point.toArray()), rgb }));
-      const json = JSON.stringify(saved) + '\n';
-      const restored = JSON.parse(json);
-      const exact = paths.every((path, index) => path.rgb === restored[index].rgb &&
-        path.points.every((point, pointIndex) => point.toArray().every((value, axis) =>
-          Object.is(value, restored[index].points[pointIndex][axis]))));
-      if (!exact) throw new Error('JSON round trip changed a path coordinate or RGB sample');
-      const download = document.getElementById('download');
-      download.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-      download.hidden = false;
-      status.textContent = `${paths.length} paths baked; every coordinate and RGB sample survives the JSON round trip exactly.`;
-    } catch (error) {
-      status.textContent = error.stack || error.message;
-      throw error;
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cornell Monte Carlo data inspector</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 16px/1.5 system-ui, sans-serif;
+      background: #141820;
+      color: #e5eaf2;
     }
+
+    body {
+      max-width: 980px;
+      margin: 2rem auto;
+      padding: 0 1rem 3rem;
+    }
+
+    h1,
+    h2 {
+      line-height: 1.2;
+    }
+
+    a {
+      color: #9bd2ff;
+    }
+
+    pre {
+      overflow: auto;
+      padding: 1rem;
+      background: #202733;
+      border-radius: 6px;
+    }
+
+    code {
+      font-size: 0.9em;
+    }
+
+    input {
+      width: 6rem;
+      font: inherit;
+      padding: 0.3rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: 0.5rem;
+      border-bottom: 1px solid #465060;
+    }
+
+    .scroll {
+      overflow-x: auto;
+    }
+
+    .swatch {
+      display: inline-block;
+      width: 1.5rem;
+      height: 1.5rem;
+      border: 1px solid #eee8;
+      vertical-align: middle;
+      margin-right: 0.5rem;
+    }
+
+    #status {
+      padding: 0.75rem;
+      background: #202733;
+    }
+
+    small {
+      color: #c1ccda;
+    }
+
+  </style>
+</head>
+
+<body>
+  <h1>Cornell Monte Carlo data inspector</h1>
+  <p>This URL now inspects the offline Blender dataset. It no longer generates illustrative browser paths.
+    The website loads the saved data; no ray tracing runs on hover.</p>
+  <p><strong>Reconstructed materials, not recovered originals:</strong> the downloaded Blender scene uses a baked image connected to an Emission shader.
+    The tracer preserves its geometry and all 500 receiver positions and baked colors, but declares new matte white/red/green reflectances and a downward-facing ceiling area emitter.
+    This is Blender API BVH ray tracing, not extraction of Cycles internal samples. No GLB export or texture baking is performed.</p>
+
+  <h2>Regenerate with Blender</h2>
+  <p>From the repository root, use your original downloaded <code>cornell-box.blend</code> as the source.
+    Replace the executable and source paths for your machine:</p>
+  <pre><code>"/Applications/Blender.app/Contents/MacOS/Blender" --background \
+  --python scripts/trace-cornell-light-paths.py -- \
+  --source "/path/to/cornell-box.blend" \
+  --samples 1024 --max-bounces 5 --seed 7319</code></pre>
+  <p>The default input and output are <code>js/data/cornell-light-paths.json</code>.
+    Reruns reuse its preserved endpoints and baked RGB strings, including when it is already version 2.
+    Optional <code>--input</code>, <code>--output</code> and <code>--radiance R G B</code> arguments are available.
+    At least 512 independent samples per point are required. Given the same source, Blender version and arguments, output is deterministic.</p>
+
+  <h2>Inspect generated data</h2>
+  <p id="status" role="status">Loading saved dataset…</p>
+  <p><a href="../js/data/cornell-light-paths.json" download="cornell-light-paths.json">Download dataset JSON</a></p>
+  <section id="inspector" hidden>
+    <label>Point ID <input id="point-id" type="number" min="0" max="499" step="1" value="0"></label>
+    <h3 id="point-title"></h3>
+    <p><span id="baked" class="swatch"></span>Baked comparison
+      &nbsp; <span id="traced" class="swatch"></span>Traced display (Reinhard → sRGB)</p>
+    <p id="point-summary"></p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Quantity</th>
+            <th>Linear R</th>
+            <th>Linear G</th>
+            <th>Linear B</th>
+          </tr>
+        </thead>
+        <tbody id="radiance"></tbody>
+      </table>
+    </div>
+    <h3>Actually sampled representative connections</h3>
+    <p>These are selected examples, not an exhaustive decomposition. Their weighted contributions must not be summed to infer the full estimate.
+      Sample IDs are 1-based; bounce counts exclude the selected receiver.</p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Kind</th>
+            <th>Bounces</th>
+            <th>Sample</th>
+            <th>Connection RGB</th>
+            <th>RGB ÷ samples</th>
+          </tr>
+        </thead>
+        <tbody id="paths"></tbody>
+      </table>
+    </div>
+    <details>
+      <summary>Point JSON, path geometry and contribution factors</summary>
+      <pre id="point-json"></pre>
+    </details>
+    <details>
+      <summary>Full provenance, estimator and material metadata</summary>
+      <pre id="metadata"></pre>
+    </details>
+  </section>
+
+  <h2>How the estimate works</h2>
+  <p>At each diffuse vertex, sample the emitter uniformly by area and test an actual BVH shadow ray.
+    For an unoccluded connection, the linear RGB contribution is:</p>
+  <pre><code>throughput × (albedo / π) × emitterRadiance
+  × cos(surface) × cos(emitter) / (distance² × areaPDF)</code></pre>
+  <p>Cosine-weighted continuation has PDF <code>cos(θ)/π</code>, so the Lambertian throughput multiplier
+    <code>f × cos(θ) / PDF</code> reduces to the surface albedo. Rays escaping the open front return zero.
+    Continuation hits on the emitter do not add emission again: next-event estimation already accounts for that integral.
+  </p>
+  <p>Each sample sums all its direct and indirect connections. Standard error is computed across those complete independent sample totals,
+    including zeros, rather than treating correlated bounces as independent observations. Finite-bounce truncation introduces bias that the reported standard error does not cover.
+    Stored RGB is linear scene-relative radiance, not measured watts. Display uses one fixed Reinhard-then-sRGB transform.</p>
+
+  <script type="module">
+    const status = document.getElementById('status');
+    const format = value => value.toPrecision(5);
+    const vector = values => values.map(format).join(', ');
+
+    function row(body, values) {
+      const tr = document.createElement('tr');
+      for (const value of values) {
+        const td = document.createElement('td');
+        td.textContent = value;
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+    try {
+      const response = await fetch('../js/data/cornell-light-paths.json');
+      if (!response.ok) throw new Error(`Dataset request failed: HTTP ${response.status}`);
+      const data = await response.json();
+      if (data.version !== 2 || data.points.length !== 500) throw new Error('Expected version 2 with exactly 500 points. Run the Blender generator above.');
+      const metadata = data.metadata;
+      status.textContent = `${data.points.length} receivers · ${metadata.samplesPerPoint.toLocaleString()} samples each · ` +
+        `${data.points.reduce((sum, point) => sum + point.tracedRays, 0).toLocaleString()} actual traced rays · ` +
+        `${metadata.maxBounces} maximum indirect bounces · Blender ${metadata.blenderVersion}`;
+      document.getElementById('metadata').textContent = JSON.stringify(metadata, null, 2);
+      document.getElementById('inspector').hidden = false;
+      const input = document.getElementById('point-id');
+
+      function inspect() {
+        if (!input.validity.valid || input.value === '') return;
+        const point = data.points[Number(input.value)];
+        if (!point) return;
+        document.getElementById('point-title').textContent = `Point ${point.id}: ${point.surface}`;
+        document.getElementById('baked').style.backgroundColor = point.bakedRgb;
+        document.getElementById('traced').style.backgroundColor = point.displayRgb;
+        document.getElementById('point-summary').textContent = `${point.samples.toLocaleString()} samples; ` +
+          `${point.visibleConnections.toLocaleString()} visible connections; ${point.tracedRays.toLocaleString()} rays. ` +
+          `Position: [${vector(point.position)}].`;
+        const radiance = document.getElementById('radiance');
+        radiance.replaceChildren();
+        for (const [name, values] of [
+            ['Total', point.linearRgb],
+            ['Direct', point.directRgb],
+            ['Indirect', point.indirectRgb],
+            ['Standard error', point.standardErrorRgb]
+          ]) {
+          row(radiance, [name, ...values.map(format)]);
+        }
+        const paths = document.getElementById('paths');
+        paths.replaceChildren();
+        for (const path of point.paths) {
+          row(paths, [path.kind, path.bounces, path.sample, vector(path.linearRgb), vector(path.weightedRgb)]);
+        }
+        if (!point.paths.length) row(paths, ['No nonzero sampled connections', '—', '—', '—', '—']);
+        document.getElementById('point-json').textContent = JSON.stringify(point, null, 2);
+      }
+      input.addEventListener('input', inspect);
+      inspect();
+    } catch (error) {
+      status.textContent = error.message;
+    }
+
   </script>
 </body>
+
 </html>

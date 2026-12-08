@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { PortalMesh } from '../../webgl-portals/src/PortalMesh.js';
 
+function formatLinearRgb(rgb) {
+  return rgb.map(value => Number(value.toPrecision(3)).toString()).join(', ');
+}
+
 /**
  * Manages hover interactions for objects inside portal scenes.
  */
@@ -27,8 +31,8 @@ class PortalHoverManager {
     this.hoveredFaceIndex = null;
     this.hoveredScene = null;
     this.annotation = null;
-    this.annotationPath = null;
-    this.annotationPoint = new THREE.Vector3();
+    this.touchSelection = false;
+    this.annotationSample = null;
 
     this.clock = new THREE.Clock();
     this.press = null;
@@ -55,11 +59,26 @@ class PortalHoverManager {
       const rect = canvas.getBoundingClientRect();
       this.mousePosition.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       this.mousePosition.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-      this.pick();
-      if (this.hoveredObject) {
-        this.findSceneForObject(this.hoveredObject)?.handleClick?.(this.hoveredObject);
+      if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) {
+        this.clearHover();
+        return;
       }
-      if (event.pointerType === 'touch') this.clearHover();
+      this.pick();
+      const isTouch = event.pointerType === 'touch';
+      if (this.hoveredObject) {
+        const objectScene = this.findSceneForObject(this.hoveredObject);
+        objectScene?.handleClick?.(this.hoveredObject);
+        // Gentler tap impulse; torus strength uses the unchanged speed of 6.
+        if (isTouch) {
+          objectScene?.handleHover?.(this.hoveredObject, 2, this.hoveredPoint, 6, this.hoveredFaceIndex);
+        }
+      }
+      if (isTouch) {
+        // Cornell paths need to remain readable after the finger lifts.
+        this.touchSelection = !!this.annotationSample;
+        if (!this.touchSelection) this.clearHover();
+      }
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -77,16 +96,23 @@ class PortalHoverManager {
       this.proximityMousePosition.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     };
     window.addEventListener('pointermove', updateProximity);
-    window.addEventListener('pointerdown', updateProximity);
+    window.addEventListener('pointerdown', (event) => {
+      // A second finger invalidates the entire tap, even without movement.
+      if (!event.isPrimary) this.press = null;
+      if (event.pointerType === 'touch' || this.touchSelection) this.clearHover();
+      updateProximity(event);
+    });
     const clearPageHover = () => {
       this.proximityPointerActive = false;
       this.clearHover();
     };
-    document.addEventListener('pointerleave', clearPageHover);
+    document.addEventListener('pointerleave', (event) => {
+      if (event.pointerType !== 'touch') clearPageHover();
+    });
     window.addEventListener('blur', clearPageHover);
 
-    canvas.addEventListener('mouseleave', () => {
-      this.clearHover();
+    canvas.addEventListener('pointerleave', (event) => {
+      if (event.pointerType !== 'touch') this.clearHover();
     });
   }
 
@@ -97,6 +123,7 @@ class PortalHoverManager {
   }
 
   onMouseMove(event) {
+    this.touchSelection = false;
     const rect = this.renderer.domElement.getBoundingClientRect();
 
     const hadMousePosition = this.mouseHasEntered;
@@ -206,6 +233,7 @@ class PortalHoverManager {
 
         // Get the portal's internal scene
         const portalScene = hitObject.material.scene;
+        if (portalScene.acceptsPointerHover && !portalScene.acceptsPointerHover(hitObject)) break;
 
         // Raycast into the portal's scene
         intersects = this.raycaster.intersectObjects(portalScene.children, true);
@@ -241,45 +269,104 @@ class PortalHoverManager {
   }
 
   updateSceneHover(scene) {
-    const nextScene = typeof scene?.updatePointerHover === 'function' ? scene : null;
+    const nextScene = typeof scene?.updatePointerHover === 'function' &&
+      (!scene.acceptsPointerHover || scene.acceptsPointerHover(this.hoveredPortal)) ? scene : null;
     if (this.hoveredScene && this.hoveredScene !== nextScene) {
       this.hoveredScene.clearPointerHover();
     }
     this.hoveredScene = nextScene;
-    const path = nextScene?.updatePointerHover(this.mousePosition, this.camera, this.hoveredPortal);
-    if (!path) {
+    const point = nextScene?.updatePointerHover(this.mousePosition, this.camera, this.hoveredPortal);
+    if (!point) {
       if (this.annotation) this.annotation.hidden = true;
-      this.annotationPath = null;
+      this.annotationSample = null;
       return;
     }
 
-    if (!this.annotation) {
-      this.annotation = document.createElement('div');
-      this.annotation.className = 'cornell-path-annotation';
-      this.annotation.innerHTML = '<span class="cornell-path-swatch"></span><span class="cornell-path-caption"></span>';
-      this.swatch = this.annotation.querySelector('.cornell-path-swatch');
-      this.caption = this.annotation.querySelector('.cornell-path-caption');
-      this.renderer.domElement.parentElement.appendChild(this.annotation);
-    }
+    if (!this.annotation) this.createCornellAnnotation();
     this.annotation.hidden = false;
-    if (path !== this.annotationPath) {
-      this.swatch.style.backgroundColor = path.rgb;
-      this.caption.textContent = path.rgb.toUpperCase();
-      this.annotation.title = 'Sampled surface color at the final ray hit';
-      this.annotationPath = path;
+    if (point !== this.annotationSample) {
+      this.annotationHeading.textContent = `Point ${point.id}`;
+      this.bakedRgb.textContent = point.bakedRgb;
+      this.bakedSwatch.style.backgroundColor = point.bakedRgb;
+      this.sampleCount.textContent = point.samples.toLocaleString();
+      this.rayCount.textContent = point.tracedRays.toLocaleString();
+      this.estimateValues[0].textContent = `(${formatLinearRgb(point.linearRgb)})`;
+      this.estimateValues[1].textContent = `(${formatLinearRgb(point.directRgb)})`;
+      this.estimateValues[2].textContent = `(${formatLinearRgb(point.indirectRgb)})`;
+      for (let index = 0; index < this.pathRows.length; index++) {
+        const row = this.pathRows[index];
+        const path = point.paths[index];
+        row.element.hidden = !path;
+        if (!path) continue;
+        row.sample.textContent = `#${path.sample}`;
+        row.bounces.textContent = `(${path.bounces} ${path.bounces === 1 ? 'bounce' : 'bounces'})`;
+        row.rgb.textContent = `(${formatLinearRgb(path.linearRgb)})`;
+        row.element.title = `One sampled connection before division by ${point.samples}. Contribution to the mean: (${formatLinearRgb(path.weightedRgb)}). Route: ${path.surfaces.join(' → ')}`;
+      }
+      this.emptyPaths.hidden = point.paths.length !== 0;
+      this.annotationSample = point;
     }
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.annotationPoint.copy(path.points[path.points.length - 1]).project(this.camera);
-    const x = rect.left + (this.annotationPoint.x + 1) * rect.width / 2;
-    const y = rect.top + (1 - this.annotationPoint.y) * rect.height / 2;
-    const width = this.annotation.offsetWidth;
-    const height = this.annotation.offsetHeight;
-    const left = x + 18 + width < window.innerWidth - 8 ? x + 18 : x - width - 18;
-    this.annotation.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
-    this.annotation.style.top = `${Math.max(8, Math.min(y - height / 2, window.innerHeight - height - 8))}px`;
+    const viewport = window.visualViewport;
+    // Preserve readable screen-size text on the site's wide mobile layout.
+    const scale = Math.max(1, 1 / (viewport?.scale || 1));
+    const screenWidth = (viewport?.width || window.innerWidth) / scale;
+    this.annotation.classList.toggle('cornell-compact', screenWidth < 480);
+    this.annotation.style.setProperty('--cornell-scale', scale);
+  }
+
+  createCornellAnnotation() {
+    this.annotation = document.createElement('div');
+    this.annotation.className = 'cornell-path-annotation';
+    this.annotation.setAttribute('role', 'status');
+    this.annotation.title = 'RGB estimates and sample contributions use linear scene-relative values. Shown paths are representative, not the full sum; each sample contribution is divided by the sample count in the mean. Full material assumptions and sampling metadata are in the Cornell data inspector.';
+    this.annotation.innerHTML = `
+      <section class="cornell-panel" aria-label="Cornell color and sample paths">
+        <div class="cornell-point-heading">
+          <span class="cornell-path-swatch cornell-baked-swatch"></span>
+          <div>
+            <div class="cornell-path-heading cornell-point-id"></div>
+            <div class="cornell-baked-rgb"></div>
+          </div>
+        </div>
+        <dl class="cornell-stat-table cornell-paired-stats">
+          <dt>Samples</dt><dd class="cornell-sample-count"></dd>
+          <dt>Rays</dt><dd class="cornell-ray-count"></dd>
+        </dl>
+        <dl class="cornell-stat-table cornell-estimate-table">
+          <dt>Estimate</dt><dd></dd>
+          <dt>Direct</dt><dd></dd>
+          <dt>Indirect</dt><dd></dd>
+        </dl>
+        <div class="cornell-path-heading">Sample paths</div>
+        <div class="cornell-path-list"></div>
+        <div class="cornell-empty-paths">No contributing paths</div>
+      </section>`;
+    this.annotationHeading = this.annotation.querySelector('.cornell-point-id');
+    this.bakedRgb = this.annotation.querySelector('.cornell-baked-rgb');
+    this.bakedSwatch = this.annotation.querySelector('.cornell-baked-swatch');
+    this.sampleCount = this.annotation.querySelector('.cornell-sample-count');
+    this.rayCount = this.annotation.querySelector('.cornell-ray-count');
+    this.estimateValues = this.annotation.querySelectorAll('.cornell-estimate-table dd');
+    this.emptyPaths = this.annotation.querySelector('.cornell-empty-paths');
+    const list = this.annotation.querySelector('.cornell-path-list');
+    this.pathRows = [];
+    for (let index = 0; index < 3; index++) {
+      const element = document.createElement('div');
+      element.className = `cornell-contribution cornell-contribution-${index + 1}`;
+      element.innerHTML = '<span class="cornell-path-swatch"></span><div><div class="cornell-contribution-heading"><span class="cornell-path-heading cornell-contribution-sample"></span><span class="cornell-contribution-bounces"></span></div><dl class="cornell-stat-table"><dt>RGB</dt><dd class="cornell-contribution-rgb"></dd></dl></div>';
+      list.appendChild(element);
+      this.pathRows.push({
+        element,
+        sample: element.querySelector('.cornell-contribution-sample'),
+        bounces: element.querySelector('.cornell-contribution-bounces'),
+        rgb: element.querySelector('.cornell-contribution-rgb')
+      });
+    }
+    document.getElementById('cube-stage').appendChild(this.annotation);
   }
 
   clearHover() {
+    this.touchSelection = false;
     // Move mouse position off-screen
     this.mousePosition.x = -100000;
     this.mousePosition.y = -100000;

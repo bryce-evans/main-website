@@ -490,57 +490,167 @@ Dragging more than five CSS pixels remains an orbit gesture.
 
 ### Cornell light paths
 
-Hover a Cornell portal to reveal the precomputed path whose final point is closest
-to the pointer in screen space. A pale-yellow line shows 0–3 bounces (1–4 segments),
-with a final-point marker and a side annotation containing a **16×16 CSS-pixel**
-color swatch and RGB values in white text on black. The swatch samples the baked
-texture at the final ray hit, without accumulated bounce tint or brightness
-normalization. Leaving the portal clears the overlay. Visible path sections are
-solid; sections occluded by room geometry are dashed using complementary depth
-tests. Both passes remain clipped to the Cornell portal face.
+Hover the **open front (+Z) portal only** to select the nearest **visible receiver**
+in screen space. Candidates must project inside the viewport and portal, face the
+camera, and have no nearer room or block triangle blocking them. Looking through
+the translucent exterior does not enable side/back picking. The endpoint marker
+and up to three colored representative paths share this selection. Visible path
+sections are solid; occluded sections are dashed with complementary depth tests.
+Both passes remain clipped to the portal. Leaving clears the overlay; touch
+selection follows the persistent-tap behavior described above.
 
-`js/data/cornell-light-paths.json` contains **500 pre-recorded paths**, shared across
-Cornell scenes. Loading the page never generates or raytraces these paths.
-The development-only `js/interactions/CornellLightPaths.js` baker uses a fixed seed.
-Serve the repository and open `/scripts/generate-cornell-light-paths.html` to
-regenerate from the pristine Cornell GLB; download the result and replace the
-saved JSON when the model, texture atlas, or sampling algorithm changes. The
-baker verifies exact JSON round-tripping of coordinates and RGB values.
-Each path begins at a
-different point within the square ceiling light, with cosine-weighted downward
-emission. Rays intersect the actual walls and blocks; paths escaping the open
-front before completion are discarded. The original **300 general paths** remain
-unchanged: **45% continuation probability**, capped at **two bounces**.
+One compact black panel sits **right of the cube** in `#cube-stage` on desktop.
+The panel is vertically centered beside the canvas, shifted 12 CSS pixels toward
+it, and 16 CSS pixels wider than its grid column. Its intrinsic content width is
+a minimum so unwrapped values cannot run beyond the panel background.
+Its 32×32 screen-pixel baked-color swatch sits beside the **Point ID**, with the
+original RGB in smaller gray text beneath the ID; there is no “Final color” heading.
+Each statistic stays on one line, with a bold white label and smaller gray value.
+Samples and Rays share one line, followed by Estimate, Direct, and Indirect RGB
+rows. Standard error remains in the dataset/inspector but is not shown in the panel.
+Each selected sample appears as **#ID** beside a regular-weight gray **(N bounces)**
+caption, followed by its RGB contribution. The ID gets a fixed six-character column
+so digit-count changes cannot shift the bounce caption. A narrow, 5-screen-pixel
+color strip spans each sample's text height.
+There are no bottom explanatory notes or horizontal dividers.
+The full data inspector provides sample-count weighting and surface routes.
+The baked swatch is comparison data, not the traced estimate.
 
-The additional **200 indirect paths** reserve **20 each** for red and green
-color bleed on the blocks. Each reserved path must reflect off the corresponding
-colored wall and end on an interior block surface with matching baked texture
-tint, rather than ending on the colored wall itself. Room boundary planes are
-excluded from these reserved endpoints because the GLB combines walls and blocks
-in one mesh.
+On touch devices, the panel appears **below the cube and above the name/title**,
+with viewport-scaled text and unwrapped statistic rows. It may extend the page
+vertically; it never overlays the scene or title. Desktop retains its right-side
+column. The cube stays centered in its existing column on both layouts.
+Panel visibility, data updates, and height must not change the canvas position or
+dimensions. Page centering excludes the panel's added height; a resize observer
+updates the footer without recentering the cube. The hidden panel retains its space
+after first selection. Mouse clearing and persistent touch selection retain their
+existing behavior.
 
-The remaining **160 paths** fill sparse endpoint regions across the whole room.
-For each addition, generate **32 complete candidates** and retain the one whose
-endpoint has the greatest distance to its nearest already-accepted endpoint in
-3D. This includes the original paths, the color-bleed reserve, and earlier gap
-fillers, so new paths spread out instead of clustering on the blocks' sides.
-All 200 additions require at least **one bounce**, use the same 45% continuation
-probability, and allow at most **three bounces**. Candidates use the same
-reflection sampling below; selecting paths changes coverage without bending rays.
+`js/data/cornell-light-paths.json` is a **version-2 dataset with 500 preserved
+receivers**, not 500 individual paths. The current dataset uses **1,024 independent
+samples per receiver**, a **five-intermediate-bounce cap** (excluding the receiver),
+**512,000 samples**, **3,392,835 traced rays**, and **1,489 representative paths**.
+Loading or hovering never generates transport samples. Regenerate offline from
+the repository root with the original downloaded source, not the thick-wall
+visualization preview:
 
-At each bounce, **85%** of directions sample a narrow Phong-style lobe (power
-**80**) centered on the mirror reflection of the incoming ray; the remaining
-**15%** use cosine-weighted diffuse scattering. Below-surface reflection samples
-are resampled within the same lobe, not replaced by diffuse directions at grazing
-angles. This favors equal incident/reflected angles without making every surface
-a perfect mirror. The model has only a baked emissive atlas, not measured surface
-materials: these are illustrative, absorption-biased paths, not a radiometric
-simulation. The annotation still reports the endpoint's original sRGB texel.
+```sh
+"/Applications/Blender.app/Contents/MacOS/Blender" --background \
+  --python scripts/trace-cornell-light-paths.py -- \
+  --source "/Users/bryceevans/Downloads/cornell-box.blend" \
+  --samples 1024 --max-bounces 5 --seed 7319
+```
 
-`CornellBoxScene` adds a white, downward-facing panel just below the ceiling,
-matching the existing exterior emitter's footprint. This makes the light source
-visible from inside the room without changing the baked illumination, original
-top-side square, or precomputed hover paths.
+Adjust executable/source paths for another machine. `--input` and `--output`
+default to the saved JSON; both legacy input and version-2 reruns preserve the
+500 receiver positions and baked RGB strings. `--radiance R G B` sets linear
+emitter radiance (default 8, 8, 8); at least 512 samples per receiver are required.
+The source, Blender version and seed/arguments determine reproducibility.
+`/scripts/generate-cornell-light-paths.html` remains the existing **data inspector
+URL**, with regeneration instructions, per-point values, routes and full metadata;
+it is no longer a browser baker.
+
+The generator uses Blender's mesh **BVH**, reconstructed **Lambertian reflectances**,
+cosine-weighted diffuse continuation and uniform-area **next-event estimation**
+at each vertex. It does **not** extract Cycles internal samples or recover original
+physical materials: the downloaded scene supplies baked emission textures.
+Reflectances and source radiance are explicit reconstruction assumptions. Opaque
+walls govern transport, with a black environment, no Russian roulette, and zero
+extra emission on continuation hits of the emitter to avoid double counting NEE.
+Escape and opaque backface hits terminate the sample. The finite bounce cap and
+numerical origin offsets introduce bias.
+
+Each receiver stores total/direct/indirect **linear scene-relative RGB** (not
+measured watts), sample/ray and termination counts, and per-channel standard
+error. Welford accumulation treats each independent sample's complete sum,
+including zeros, as one observation; `sqrt(M2 / (N * (N - 1)))` does not measure
+finite-bounce bias. Display RGB uses the same per-channel Reinhard `x/(1+x)`,
+then sRGB transfer and 8-bit rounding everywhere, with no per-point normalization.
+Original `bakedRgb` strings are preserved only for comparison, never used as
+reflectance or traced output.
+
+At most three successful connections illustrate each receiver: strongest direct,
+red-wall indirect, green-wall indirect, then other indirect if space remains.
+These are selection-biased examples, **not** the full estimator or a sum that
+reconstructs it. A path's `linearRgb` is one connection estimate; `weightedRgb`
+divides it by the receiver's sample count. Points/routes run emitter-to-receiver;
+scattering albedos and continuation cosines/PDFs run receiver-to-emitter.
+
+Model and hydrated data share cached/in-flight loading across scenes. Each scene
+borrows those assets and owns three reusable wide-line slots plus its marker.
+Each slot's solid/dashed passes share one geometry; buffers are sized from the
+dataset's bounce cap and actual path lengths, then updated only on selection
+changes. Disposal releases owned overlays, not shared model/textures/data, and a
+retired scene cannot attach an asynchronously loaded model.
+
+The approved thick-wall visualization source is an external Downloads artifact,
+`/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-thickness-translucent.blend`; it is distinct
+from the original transport source and is not a repository asset. Export with:
+
+```sh
+"/Applications/Blender.app/Contents/MacOS/Blender" --background \
+  --python scripts/export-cornell-model.py -- \
+  --source "/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-thickness-translucent.blend" \
+  --output webgl-portals/examples/rsc/models/cornell-box.glb \
+  --texture "/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-corner-fit-baked.png" \
+  --preview "/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-thickness-corner-fit.blend"
+```
+
+The exporter preserves the approved interior bake and updates the **2048×2048
+shell atlas**. Exterior side walls, back, and bottom are **89.5% opaque**: a 70%
+reduction of the former 35% transparency. The top remains **65% opaque**.
+The bottom uses a dark neutral inspection surface, not a copy of the interior
+floor image. Reusing that image on the outer floor displaced its shadows by
+about **0.5022 model units** from the actual block bottoms, creating detached
+silhouettes during orbiting. The original interior floor shadows remain intact.
+
+Both blocks have real downward-facing, opaque black bottom polygons. Their
+material exports explicit black `baseColorFactor` and `KHR_materials_unlit`;
+black emission alone can be optimized away into a default white PBR material.
+The silhouettes seen through the bottom therefore belong to the actual geometry,
+not a second painted shadow. The source floor slopes slightly; measured block
+bottoms penetrate it by **0.0125–0.1138 model units**, rather than floating above
+it. Preserve those original vertices and traced coordinates instead of shifting
+the blocks to compensate for a misplaced exterior texture.
+
+`CornellStructuralFrame` is a connected, closed opaque solid along all twelve
+cube edges, inside the existing wall volume. Its return faces keep the supports
+visible through the panels while orbiting; four flat front rim quads alone cannot.
+The frame has clearance from transparent panels to avoid coplanar depth conflicts.
+Bottom returns follow the original floor's sloped, skewed boundary rather than
+its axis-aligned bounding box. They meet the full floor perimeter; clearance
+from outer panels must not become a gap between the floor and its supports.
+Front floor/post returns retain exact boundary contact but recess their centers
+into the solid, avoiding overlapping floor/wall triangles and colored slivers.
+Side walls are warped quads, not single planes. Post edges and return faces must
+split at the actual wall triangulation's diagonal crease when a straight edge
+would cross it. Recessing only a face center is insufficient: an edge intrusion
+of **0.00030 model units** produced a visible tan triangle through the red wall.
+Keep the split shared by adjacent frame faces so the frame remains a closed solid.
+Color boundaries use world-fixed diagonal, three-way beam miters on front/back,
+top/bottom, and return faces—not just the front rim. These are mesh triangles
+with separate material assignments, not view-dependent masks or flat overlays.
+The main front stays open, and the white ceiling-light underside remains visible.
+The exporter saves front and `-underside.png` previews alongside the corrected
+Blender source. Exterior translucency and framing are visualization choices,
+not changes to the sampled opaque-wall transport model.
+Wall thickness is nominally **5% of the original box side** (0.5 source units),
+with wall-colored diagonal joins around the opening. The outer eight corners
+are planarized because the original floor and walls are slightly skewed.
+The original thick shell measured **11 × 10.5 × 10.9516** Blender units: its
+depth was short because the open front adds no outward wall thickness. The
+exporter applies one affine correction to all three meshes, making the actual
+geometry **11 × 11 × 11** before saving the corrected `.blend`, rendering its
+PNG preview, and baking/exporting. UVs and the interior baked appearance are
+preserved. Do not hide a non-cubic source behind a browser-only stretch.
+
+Stored trace coordinates and radiance remain in **original source space**.
+The GLB scene's `traceSourceToModelScale` records the geometry correction in
+website axes. The renderer places the already-cubic model with **uniform**
+scale at portal bounds `[-5, 5]³`; receivers and path vertices additionally
+receive the recorded correction, with inverse-transpose normal transformation.
+This visualization transform is not a claim of physical radiance invariance
+and does not recompute the stored transport.
 
 For an immediate local demo, run `npm run serve -- 8766` and open
 **http://127.0.0.1:8766/?scene=cornell_box**. This view shares one Cornell scene across

@@ -48,7 +48,9 @@ class MainPortalCube {
     scene.add(new THREE.AmbientLight(0xffffff));
     this.scene = scene;
 
-    const cam_size = isMobileDevice() ? 75 : 50;
+    const mobile = isMobileDevice();
+    // Keep the whole rotating cube inside its narrower, panel-flanked column.
+    const cam_size = (mobile ? 75 : 50) * Math.min(1, width / (mobile ? 672 : 448));
 
     const camera = new THREE.OrthographicCamera(width / -cam_size, width / cam_size, height / cam_size, height / -cam_size, 1, 1000);
 

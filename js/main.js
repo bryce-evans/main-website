@@ -4,9 +4,12 @@ import { MainPortalCube } from './MainPortalCube.js';
 function layoutPage() {
   const footerHeight = $('.footer').height() * 2 - 9;
   const title = $('.title.section-content');
-  const top = Math.max(32, ($('.title.section').height() - footerHeight) / 2 - title.height() / 2);
+  // Information may extend the page, but must never recenter the canvas.
+  const panelHeight = Math.max(0, $('#cube-stage').height() - $('#cube-canvas').height());
+  const top = Math.max(32, ($('.title.section').height() - footerHeight) / 2 - (title.height() - panelHeight) / 2);
   title.css('top', top + 'px');
-  $('.footer').css('top', Math.max($(window).height() - footerHeight - 18, title.height()));
+  const contentBottom = document.getElementById('title-name').getBoundingClientRect().bottom + window.scrollY;
+  $('.footer').css('top', Math.max($(window).height() - footerHeight - 18, contentBottom));
 }
 
 $(document).ready(() => {
@@ -15,6 +18,7 @@ $(document).ready(() => {
   const target = document.getElementById('cube-canvas');
   layoutPage();
   document.fonts.ready.then(layoutPage);
+  new ResizeObserver(layoutPage).observe(document.querySelector('.title.section-content'));
   // Preparation errors leave the rest of the page usable, never an empty cube.
   $('#title-name').animate({ opacity: '1' }, 600);
   async function startCube() {
