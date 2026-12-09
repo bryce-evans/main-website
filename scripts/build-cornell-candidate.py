@@ -2,7 +2,7 @@
 
 Blender --background --threads 4 --python scripts/build-cornell-candidate.py --
   --spec scripts/cornell-candidates/cornell-box-2.json
-Physical sources/previews stay in Downloads/cornell-candidates by default.
+Physical sources/previews live in blender/cornell/candidates by default.
 The original Cornell source and published assets are never modified.
 """
 import argparse
@@ -19,7 +19,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cornell_frame_geometry import recess_hidden_returns
+from cornell_frame_geometry import validate_frame
 
 
 def material(name, spec):
@@ -119,7 +119,7 @@ def unlit(name, color=(1, 1, 1), image=None, alpha=1):
 
 
 def room_template(walls, path):
-    """Reuse box 1's fitted shell and closed mitered frame, not overlapping beams."""
+    """Reuse box 1's source-authored shell and closed mitered frame."""
     existing = set(bpy.context.scene.objects)
     bpy.ops.import_scene.gltf(filepath=str(path))
     imported = set(bpy.context.scene.objects) - existing
@@ -130,8 +130,7 @@ def room_template(walls, path):
     high = Vector(tuple(max(v[axis] for v in vertices) for axis in range(3)))
     if max(abs(length - 11) for length in high - low) > 0.00001:
         raise ValueError('Box 1 template must be the approved 11-unit cubic shell')
-    # Translation only: keep the original skew, floor slope, diagonal creases,
-    # triangle splits and recessed returns exactly as exported in box 1.
+    # Translation only: preserve the Blender source mesh and its material joins.
     offset = Vector((0, .5, 5)) - (low + high) * .5
     vertices = [vertex + offset for vertex in vertices]
 
@@ -458,9 +457,10 @@ def export_candidate(args, spec, assets):
     exterior_wall_lighting(surfaces, shell, display_atlas, args.output_dir, identifier)
     for mat in {mat for obj in shell + [emitter] for mat in obj.data.materials}:
         export_unlit(mat)
-    recess_hidden_returns(bpy.data.objects['CornellStructuralFrame'],
-                          [obj for obj in surfaces if obj.name in
-                           ('left wall', 'right wall', 'back wall', 'floor', 'ceiling')])
+    validate_frame(bpy.data.objects['CornellStructuralFrame'],
+                   [obj for obj in surfaces + shell if obj.name in
+                    ('left wall', 'right wall', 'back wall', 'floor', 'ceiling')
+                    or obj.name.endswith(' exterior')])
     scene.camera = front
     bpy.ops.object.select_all(action='DESELECT')
     for obj in surfaces + [emitter] + shell:
@@ -478,7 +478,7 @@ def main():
     root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--spec', type=Path, required=True)
-    parser.add_argument('--output-dir', type=Path, default=Path.home() / 'Downloads/cornell-candidates')
+    parser.add_argument('--output-dir', type=Path, default=root / 'blender/cornell/candidates')
     parser.add_argument('--samples', type=int, default=1024,
                         help='Cycles samples for the diffuse bake, reference renders and HDR probe')
     parser.add_argument('--resolution', type=int, default=768)

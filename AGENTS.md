@@ -82,6 +82,7 @@ main-website/
 ├── why-zh.html
 ├── eulogy-for-a-cat.html
 ├── mycolor.html
+├── blender/cornell/        # Editable Blender sources with packed textures
 ├── docs/planning.md         # Unpublished content ideas
 └── .do/                    # DigitalOcean deployment config
 ```
@@ -613,7 +614,7 @@ The viewer has no descriptive copy, captions, evaluation notes or package detail
 Only the active interactive iframe loads; switching to either Blender image
 unloads it. Box tabs preserve hash deep links and arrow/Home/End keyboard
 navigation. Image-only browsing does not fetch transport datasets.
-The original model and radiance estimates are unchanged; its representative-path
+The original interior model and radiance estimates are unchanged; its representative-path
 selection uses the same brightness-dependent count as the candidates. References are Henrik Wann Jensen's
 [Cornell images](https://graphics.stanford.edu/~henrik/images/cbox.html), not
 downloadable source geometry; reconstructed dimensions/materials are estimates.
@@ -652,14 +653,16 @@ Rebuild each candidate from its checked-in specification:
   --spec scripts/cornell-candidates/cornell-box-2.json --samples 1024
 "/Applications/Blender.app/Contents/MacOS/Blender" --background --threads 4 \
   --python scripts/trace-cornell-candidate.py -- \
-  --source "$HOME/Downloads/cornell-candidates/cornell-box-2.blend" \
+  --source blender/cornell/candidates/cornell-box-2.blend \
   --output js/data/cornell-box-2-paths.json --samples 512 --receivers 500 --max-bounces 8
 ```
 
-Repeat with IDs 3–5. Sources default to `~/Downloads/cornell-candidates/`:
+Repeat with IDs 3–5. Sources default to `blender/cornell/candidates/`:
 `ID.blend` retains editable physical materials and a packed HDR comparison atlas;
 `ID-thickness-preview.blend` contains the exported inspection materials and shell.
-Front/angled PNGs and the linear EXR atlas stay alongside those sources.
+All ten checked-in Blender files have packed image dependencies and no linked
+libraries, so they can be opened after cloning without a Downloads directory.
+Generated front/angled PNGs, EXR atlases and Blender backup files are ignored.
 The builder publishes GLBs, room environments and report JPEGs under
 `images/cornell/`; sampled datasets live under `js/data/`. `--export-only` reuses
 the physical source/atlas for environment and GLB regeneration. Source changes
@@ -673,13 +676,13 @@ change atlas dimensions, materials or transport-estimator sample counts.
 `metadata.sourceCyclesSamples` reports the source's bake setting separately
 from the saved path samples.
 
-Physical candidates start with **all 172 shell/frame triangles from box 1's GLB**,
+Physical candidates start with **all 164 shell/frame triangles from box 1's GLB**,
 translated without changing the cubic shape, wall planes or visible diagonal
-miters. Runtime exports refine only hidden frame returns as described below.
+miters. The saved Blender frame is exported directly, without a fitting pass.
 Colors adapt to each candidate. The shells remain cubic (11 units per axis),
 with 0.5-unit nominal wall thickness, 89.5%-opaque outside walls/bottom and
-65%-opaque top. Interior objects meet the reused sloping floor; the original
-exporter and GLB are not altered. The physical source records the template hash.
+65%-opaque top. Interior objects meet the reused sloping floor. Both the original
+and candidate exporters validate the authored frame without modifying it. The physical source records the template hash.
 The exported white ceiling light is double-sided, matching the baseline: it
 remains white from inside and shows through the translucent roof from above.
 This export-only setting changes neither the physical bake nor sampled transport.
@@ -697,22 +700,38 @@ alone did **not** resolve the zero-clearance front-return overlaps. The 50-unit
 range covers the fixed orbit and the knot's 20-unit camera-centered panorama
 sphere; revisit it if scene size or camera distance becomes configurable.
 
-`scripts/cornell_frame_geometry.py` repairs the export's hidden front returns.
-The inherited returns overlap finite room-wall triangles and taper from a
-`0.002`-unit recessed center to zero clearance over a broad surface. Instead of
-moving the floor, shrinking the cube, changing draw order or applying polygon
-offset, export recesses the covered patches another **0.002 source units** into
-the beam and retracts their depth endpoints. Thin connecting faces retain the
-original visible perimeter and keep the frame closed. Normal-only displacement
-is insufficient: it can overlap the front/rear fascia.
+The Blender source files own the structural geometry. Each frame is a newly
+constructed, closed twelve-beam mesh with **64 vertices and 144 triangles**.
+Beam boundaries come from intersections of the inner/outer wall planes, including
+the sloping floor; adjacent beams share vertices and diagonal material miters.
+The **0.002-source-unit** panel clearance is part of those boundaries, not an
+export-time displacement. There are no recessed-center fans or connecting skirts.
 
-The current repair moves 12 shared vertices across 15 covered triangles and adds
-18 connecting triangles: the frame has **170 triangles**, while all 20 shell
-triangles remain unchanged. Covered return patches stay at least **0.001974
-source units behind** the actual finite walls. Closure, winding, nondegeneracy,
-stationary perimeter, exact outer bounds and clearance are checked before mesh
-replacement. Source-space geometry, physical bake, trace data and box 1's assets
-remain unchanged; only the GLB and `-thickness-preview.blend` use the repair.
+The repaired meshes are saved under `blender/cornell/` in both original visualization
+sources (`cornell-thickness-translucent.blend` and `cornell-thickness-corner-fit.blend`)
+and under its `candidates/` directory in each physical `.blend` and
+`-thickness-preview.blend`.
+The original four flat rim faces are removed from the translucent source when
+the closed frame replaces them. Non-frame geometry, UVs, materials, bakes and
+transport data are otherwise preserved. All five GLBs contain Blender's native
+frame export; their other mesh and embedded-image payloads are unchanged.
+
+The procedural frame reconstruction and corrective fitting pass have been
+removed from the exporters. `scripts/cornell_frame_geometry.py` now only validates:
+closed orientation, positive volume, finite-wall clearance, self-intersections,
+coplanar overlaps and shell crossings. Invalid sources reject export instead of
+being silently repaired. Geometry edits belong in the Blender source.
+
+Check the actual exported assets, not only pre-export coordinates:
+
+```sh
+"/Applications/Blender.app/Contents/MacOS/Blender" --background \
+  --python-exit-code 1 --python scripts/cornell_frame_geometry.py
+```
+
+Optional GLB paths after `--` restrict the check. All five source-authored exports
+pass. Also orbit above, below and across the open front in both the real portal
+and the isolated debug scene.
 
 Diffuse illumination is baked into a float linear EXR before applying AgX to
 the exported atlas, matching the physical preview's display transform without
@@ -927,17 +946,17 @@ changes. Disposal releases owned overlays and the package lease. Shared
 model/textures/data survive until their final owner releases them; a retired scene
 cannot attach an asynchronously loaded model or retain its old asset references.
 
-The approved thick-wall visualization source is an external Downloads artifact,
-`/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-thickness-translucent.blend`; it is distinct
-from the original transport source and is not a repository asset. Export with:
+The approved thick-wall visualization source is checked in at
+`blender/cornell/cornell-thickness-translucent.blend`. It is distinct from the
+original transport source in Downloads. Export from the repository root with:
 
 ```sh
 "/Applications/Blender.app/Contents/MacOS/Blender" --background \
   --python scripts/export-cornell-model.py -- \
-  --source "/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-thickness-translucent.blend" \
+  --source blender/cornell/cornell-thickness-translucent.blend \
   --output webgl-portals/examples/rsc/models/cornell-box.glb \
-  --texture "/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-corner-fit-baked.png" \
-  --preview "/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-thickness-corner-fit.blend"
+  --texture blender/cornell/cornell-corner-fit-baked.png \
+  --preview blender/cornell/cornell-thickness-corner-fit.blend
 ```
 
 The exporter preserves the approved interior bake and updates the **2048×2048
@@ -960,17 +979,14 @@ the blocks to compensate for a misplaced exterior texture.
 `CornellStructuralFrame` is a connected, closed opaque solid along all twelve
 cube edges, inside the existing wall volume. Its return faces keep the supports
 visible through the panels while orbiting; four flat front rim quads alone cannot.
-The frame has clearance from transparent panels to avoid coplanar depth conflicts.
-Bottom returns follow the original floor's sloped, skewed boundary rather than
-its axis-aligned bounding box. They meet the full floor perimeter; clearance
-from outer panels must not become a gap between the floor and its supports.
-Front floor/post returns retain exact boundary contact but recess their centers
-into the solid, avoiding overlapping floor/wall triangles and colored slivers.
-Side walls are warped quads, not single planes. Post edges and return faces must
-split at the actual wall triangulation's diagonal crease when a straight edge
-would cross it. Recessing only a face center is insufficient: an edge intrusion
-of **0.00030 model units** produced a visible tan triangle through the red wall.
-Keep the split shared by adjacent frame faces so the frame remains a closed solid.
+The frame has uniform clearance from both opaque interior walls and translucent
+exterior panels. Bottom returns follow the original sloped, skewed floor rather
+than its axis-aligned bounding box. The source mesh defines the front fascia
+and adjoining returns with shared vertices and clearance through their endpoints.
+They must not taper back to exact wall contact. The shell and floor are never moved to cover
+a frame defect. Side walls are warped quads: both triangle planes constrain
+nearby frame vertices. A merely closed mesh is insufficient—self-intersections
+and wall crossings must also be rejected.
 Color boundaries use world-fixed diagonal, three-way beam miters on front/back,
 top/bottom, and return faces—not just the front rim. These are mesh triangles
 with separate material assignments, not view-dependent masks or flat overlays.

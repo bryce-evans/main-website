@@ -22,6 +22,7 @@ graphics, photography, and an interactive WebGL portal cube.
 
 - `index.html`, `js/`, `css/` — homepage, cube, scenes, and interactions.
 - `images/`, `icons/`, `fonts/` — visual assets.
+- `blender/cornell/` — editable Cornell Blender sources with packed textures.
 - `why-zh.html`, `eulogy-for-a-cat.html`, `mycolor.html` — standalone pages.
 - `resume/` — independent résumé site; Git submodule.
 - `webgl-portals/` — Three.js portal framework and runtime dependencies; Git submodule.

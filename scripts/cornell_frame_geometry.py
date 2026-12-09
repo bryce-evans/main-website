@@ -1,6 +1,7 @@
-"""Export-only closure of recessed inspection-frame returns behind room walls."""
-from collections import Counter, defaultdict
-import math
+"""Validate source-authored Cornell structural frames without changing geometry."""
+from collections import Counter
+
+import numpy as np
 
 import bpy
 from mathutils import Vector
@@ -73,115 +74,91 @@ def _triangles(obj):
             for triangle in obj.data.loop_triangles]
 
 
-def recess_hidden_returns(frame, walls):
-    """Recess covered frame patches, retaining the original closed visible perimeter.
-
-    Call only on the export scene, never before physical-source saving or baking.
-    Blender's Y axis is the room depth axis. The unchanged finite wall triangles
-    determine coverage; the frame remains a closed, independently exported mesh.
-    """
-    clearance = .002
-    original = _triangles(frame)
-    wall_triangles = [triangle for wall in walls for triangle, _ in _triangles(wall)]
-    selected = set()
-    vertex_axes = defaultdict(dict)
-    for index, (triangle, _) in enumerate(original):
-        normal = _normal(triangle)
-        coverage = 0
-        constraints = []
-        for wall in wall_triangles:
-            if _dot(normal, _normal(wall)) < .99:
-                continue
-            ratio, gaps, wall_normal = _coverage(triangle, wall)
-            if not ratio or max(map(abs, gaps)) > .02:
-                continue
-            coverage += ratio
-            axis = max(range(3), key=lambda k: abs(wall_normal[k]))
-            constraints.append((axis, 1 if wall_normal[axis] > 0 else -1))
-        if coverage < .99:
+def _pierces(a, b):
+    """Detect a segment through a triangle using double-precision coordinates."""
+    v0, v1, v2 = np.asarray(b, dtype=np.float64)
+    edge1, edge2 = v1 - v0, v2 - v0
+    for start, end in zip(a, a[1:] + a[:1]):
+        origin = np.asarray(start, dtype=np.float64)
+        direction = np.asarray(end, dtype=np.float64) - origin
+        cross = np.cross(direction, edge2)
+        determinant = float(edge1 @ cross)
+        if abs(determinant) < 1e-12:
             continue
-        selected.add(index)
-        for vertex in triangle:
-            for axis, sign in constraints:
-                previous = vertex_axes[vertex].setdefault(axis, sign)
-                if previous != sign or axis == 1:
-                    raise ValueError('Unexpected Cornell return direction')
-    if not selected:
-        raise ValueError('No covered Cornell frame returns found')
+        delta = origin - v0
+        u = float(delta @ cross) / determinant
+        q = np.cross(delta, edge1)
+        v = float(direction @ q) / determinant
+        t = float(edge2 @ q) / determinant
+        if 1e-6 < t < 1 - 1e-6 and u > 1e-6 and v > 1e-6 and u + v < 1 - 1e-6:
+            return True
+    return False
 
-    depth_low = min(p[1] for p in vertex_axes)
-    depth_high = max(p[1] for p in vertex_axes)
-    depth_center = (depth_low + depth_high) / 2
-    depth_scale = 1 - 2 * clearance / (depth_high - depth_low)
-    if depth_scale <= 0:
-        raise ValueError('Cornell return is too shallow to recess')
-    # Retract both depth ends as well as the inward-facing surface. A normal-only
-    # displacement would slide the new perimeter over existing front/rear fascia.
-    moved = {p: tuple(Vector((p[0] - clearance * axes.get(0, 0),
-                              depth_center + (p[1] - depth_center) * depth_scale,
-                              p[2] - clearance * axes.get(2, 0))))
-             for p, axes in vertex_axes.items()}
-    patch_edges = defaultdict(list)
-    for index in selected:
-        triangle, material = original[index]
-        for a, b in zip(triangle, triangle[1:] + triangle[:1]):
-            patch_edges[tuple(sorted((a, b)))].append((a, b, material))
-    result = [(tuple(moved[p] for p in triangle) if index in selected else triangle, material)
-              for index, (triangle, material) in enumerate(original)]
-    skirt_count = 0
-    for edges in patch_edges.values():
-        if len(edges) > 2:
-            raise ValueError('Non-manifold Cornell return patch')
-        if len(edges) == 1:
-            a, b, material = edges[0]
-            result.extend((((a, b, moved[b]), material), ((a, moved[b], moved[a]), material)))
-            skirt_count += 2
 
-    # Retain stationary local coordinates exactly, even for transformed objects.
-    local_by_world = {tuple(frame.matrix_world @ v.co): tuple(v.co) for v in frame.data.vertices}
-    inverse = frame.matrix_world.inverted()
-    positions = list(dict.fromkeys(p for triangle, _ in result for p in triangle))
-    local = [local_by_world[p] if p in local_by_world else tuple(inverse @ Vector(p)) for p in positions]
-    world = [tuple(frame.matrix_world @ Vector(p)) for p in local]
-    remap = {p: i for i, p in enumerate(positions)}
-    faces = [tuple(remap[p] for p in triangle) for triangle, _ in result]
-    actual = [tuple(world[i] for i in face) for face in faces]
-    edges = Counter((triangle[k], triangle[(k + 1) % 3]) for triangle in actual for k in range(3))
+def _validate_intersections(triangles, walls):
+    for index, triangle in enumerate(triangles):
+        for other in triangles[:index]:
+            if len(set(triangle) & set(other)) >= 2:
+                continue
+            if _pierces(triangle, other) or _pierces(other, triangle):
+                raise ValueError('Cornell frame intersects itself')
+            if abs(_dot(_normal(triangle), _normal(other))) > .999999:
+                ratio, gaps, _ = _coverage(triangle, other)
+                if ratio > 1e-7 and max(map(abs, gaps)) < 1e-7:
+                    raise ValueError('Cornell frame has overlapping coplanar faces')
+        for wall in walls:
+            if _pierces(triangle, wall) or _pierces(wall, triangle):
+                raise ValueError('Cornell frame intersects a shell surface')
+
+
+def _validate_frame(triangles, walls, clearance):
+    edges = Counter((t[k], t[(k + 1) % 3]) for t in triangles for k in range(3))
     if any(count != 1 or edges[b, a] != 1 for (a, b), count in edges.items()):
-        raise ValueError('Recessed Cornell frame is not closed and consistently oriented')
-    for triangle in actual:
-        _normal(triangle)
-    for boundary in patch_edges.values():
-        if len(boundary) == 1:
-            a, b, _ = boundary[0]
-            if edges[a, b] != 1 or edges[b, a] != 1:
-                raise ValueError('Cornell visible perimeter changed')
-    bounds = lambda ps: tuple((min(p[k] for p in ps), max(p[k] for p in ps)) for k in range(3))
-    if bounds([p for triangle, _ in original for p in triangle]) != bounds(world):
-        raise ValueError('Cornell frame outer bounds changed')
-    maximum_gap = -math.inf
-    for index in selected:
-        triangle = actual[index]
-        for wall in wall_triangles:
-            if _dot(_normal(triangle), _normal(wall)) < .99:
+        raise ValueError('Cornell frame is not closed and consistently oriented')
+    volume = sum(float(np.dot(t[0], np.cross(t[1], t[2]))) for t in triangles) / 6
+    if volume <= 0:
+        raise ValueError('Cornell frame must enclose positive volume')
+    maximum_gap = -float('inf')
+    for triangle in triangles:
+        for wall in walls:
+            if _dot(_normal(triangle), _normal(wall)) < .95:
                 continue
             ratio, gaps, _ = _coverage(triangle, wall)
-            if ratio:
+            if ratio and max(map(abs, gaps)) < .03:
                 maximum_gap = max(maximum_gap, max(gaps))
-                if max(gaps) >= -clearance * .9:
-                    raise ValueError('Recessed Cornell return is not behind the finite wall')
-
-    old_mesh = frame.data
-    mesh = bpy.data.meshes.new(old_mesh.name + ' recessed export')
-    mesh.from_pydata(local, [], faces)
-    for material in old_mesh.materials:
-        mesh.materials.append(material)
-    for polygon, (_, material) in zip(mesh.polygons, result):
-        polygon.material_index = material
-    mesh.update()
-    frame.data = mesh
-    if old_mesh.users == 0:
-        bpy.data.meshes.remove(old_mesh)
-    return {'selectedTriangles': len(selected), 'movedVertices': len(moved),
-            'skirtTriangles': skirt_count, 'frameTriangles': len(faces),
+                if max(gaps) > -clearance * .95:
+                    raise ValueError('Cornell frame lacks clearance behind a finite wall')
+    if maximum_gap == -float('inf'):
+        raise ValueError('No neighboring Cornell shell surfaces were checked')
+    _validate_intersections(triangles, walls)
+    return {'frameTriangles': len(triangles), 'solidVolume': volume,
             'maximumCoveredGap': maximum_gap}
+
+
+def validate_frame(frame, walls):
+    """Reject invalid source geometry; exporting must never repair the mesh."""
+    return _validate_frame([triangle for triangle, _ in _triangles(frame)],
+                           [triangle for wall in walls for triangle, _ in _triangles(wall)], .002)
+
+
+if __name__ == '__main__':
+    import argparse
+    from pathlib import Path
+    import sys
+
+    root = Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser(description='Check exported Cornell frame topology and shell clearance.')
+    parser.add_argument('models', nargs='*', type=Path)
+    args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
+    models = args.models or [root / 'webgl-portals/examples/rsc/models/cornell-box.glb'] + [
+        root / f'images/cornell/cornell-box-{number}.glb' for number in range(2, 6)]
+    for path in models:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=str(path.resolve()))
+        frame = bpy.data.objects['CornellStructuralFrame']
+        walls = [obj for obj in bpy.context.scene.objects
+                 if obj.name in ('CornellThickWalls', 'left wall', 'right wall', 'back wall', 'floor', 'ceiling')
+                 or obj.name.endswith(' exterior')]
+        report = _validate_frame([t for t, _ in _triangles(frame)],
+                                 [t for wall in walls for t, _ in _triangles(wall)], .002)
+        print(f'{path.name}: {report}', flush=True)

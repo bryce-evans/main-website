@@ -2,4 +2,7 @@
 node_modules/*
 .DS_Store
 __pycache__/
+/blender/**/*.blend[0-9]*
+/blender/**/*.png
+/blender/**/*.exr
 

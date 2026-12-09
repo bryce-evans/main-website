@@ -16,6 +16,9 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cornell_frame_geometry import validate_frame
+
 
 def emission_material(name, image=None, alpha=1.0, double_sided=False, rgba=(1, 1, 1, 1)):
     material = bpy.data.materials.new(name)
@@ -47,232 +50,6 @@ def emission_material(name, image=None, alpha=1.0, double_sided=False, rgba=(1, 
     return material
 
 
-def structural_frame(shell):
-    """Close a twelve-edge frame inside the existing, slightly skewed shell."""
-    existing = bpy.data.objects.get('CornellStructuralFrame')
-    if existing:
-        if len(shell.data.polygons) != 10:
-            raise ValueError('A saved structural frame must replace the four flat rim faces')
-    elif len(shell.data.polygons) != 14:
-        raise ValueError('Expected the original four front rim faces')
-
-    inner = [vertex.co for vertex in shell.data.vertices[:8]]
-    outer = [vertex.co for vertex in shell.data.vertices[8:16]]
-    low = Vector(tuple(min(v[axis] for v in outer) for axis in range(3)))
-    high = Vector(tuple(max(v[axis] for v in outer) for axis in range(3)))
-    # Enclose, rather than flatten or move, the skewed original interior.
-    # A small separation from the inspection panels prevents coincident faces.
-    clearance = 0.002
-    inner_low = Vector(tuple(min(v[axis] for v in inner) for axis in range(3)))
-    inner_high = Vector(tuple(max(v[axis] for v in inner) for axis in range(3)))
-    xs = [low.x + clearance, inner_low.x - clearance,
-          inner_high.x + clearance, high.x - clearance]
-    ys = [low.y, low.y + (high.y - inner_high.y),
-          inner_high.y + clearance, high.y - clearance]
-    zs = [low.z + clearance, inner_low.z - clearance,
-          inner_high.z + clearance, high.z - clearance]
-    # The front ring exactly replaces the source rim and preserves its opening.
-    front_x = [low.x, inner[5].x, inner[1].x, high.x]
-    front_z = [low.z, inner[1].z, inner[2].z, high.z]
-
-    def floor_return(x, y):
-        # The source floor rises toward the rear and its side/back boundaries
-        # are skewed in XY. Follow its four original corners, not its AABB.
-        front_left, front_right = inner[5], inner[1]
-        back_left, back_right = inner[4], inner[0]
-        back_y = (back_left.y + back_right.y) * 0.5
-        fraction = 1.0 if y == 2 else (ys[y] - low.y) / (back_y - low.y)
-        left = front_left.lerp(back_left, fraction)
-        right = front_right.lerp(back_right, fraction)
-        if x == 1:
-            return left
-        if x == 2:
-            return right
-        outside_x = front_x[x] if y == 0 else xs[x]
-        return left.lerp(right, (outside_x - left.x) / (right.x - left.x))
-
-    vertices = []
-    for x in range(4):
-        for y in range(4):
-            for z in range(4):
-                point = floor_return(x, y) if z == 1 else (
-                    front_x[x] if y == 0 else xs[x], ys[y],
-                    front_z[z] if y == 0 else zs[z])
-                vertices.append(tuple(point))
-
-    def vertex(x, y, z):
-        return x * 16 + y * 4 + z
-
-    # The side walls are warped quads. A straight post edge between exact
-    # floor contact and the recessed ceiling can cross a wall's diagonal fold.
-    # Split at that real fold, retaining the original floor/front boundaries.
-    shell.data.calc_loop_triangles()
-    edge_splits = {}
-    post_splits = {}
-    for x, wall_index, outward in ((1, 4, -1), (2, 0, 1)):
-        edges = {}
-        for triangle in shell.data.loop_triangles:
-            if triangle.polygon_index != wall_index:
-                continue
-            for i in range(3):
-                edge = tuple(sorted((triangle.vertices[i], triangle.vertices[(i + 1) % 3])))
-                edges[edge] = edges.get(edge, 0) + 1
-        bottom_index, top_index = vertex(x, 1, 1), vertex(x, 1, 2)
-        bottom_point, top_point = Vector(vertices[bottom_index]), Vector(vertices[top_index])
-        for (a, b), count in edges.items():
-            if count != 2:
-                continue
-            a, b = inner[a], inner[b]
-            fraction = (ys[1] - a.y) / (b.y - a.y)
-            if not 0 < fraction < 1:
-                continue
-            wall_point = a.lerp(b, fraction)
-            height = (wall_point.z - bottom_point.z) / (top_point.z - bottom_point.z)
-            edge_point = bottom_point.lerp(top_point, height)
-            if outward * (edge_point.x - wall_point.x) >= clearance * 0.99:
-                continue
-            edge_point.x = wall_point.x + outward * clearance
-            crease_index = len(vertices)
-            vertices.append(tuple(edge_point))
-            edge_splits[tuple(sorted((bottom_index, top_index)))] = crease_index
-            front_endpoint = a if abs(a.y - low.y) < abs(b.y - low.y) else b
-            front_level = 1 if abs(front_endpoint.z - front_z[1]) < abs(front_endpoint.z - front_z[2]) else 2
-            post_splits[x] = (vertex(x, 0, front_level), crease_index)
-
-    cells = {(x, y, z) for x in range(3) for y in range(3) for z in range(3)
-             if sum(axis != 1 for axis in (x, y, z)) >= 2}
-    faces = []
-    colors = []
-    # Counterclockwise corners as seen from outside each cell.
-    sides = (
-        ((-1, 0, 0), ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0))),
-        ((1, 0, 0), ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1))),
-        ((0, -1, 0), ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1))),
-        ((0, 1, 0), ((0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0))),
-        ((0, 0, -1), ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0))),
-        ((0, 0, 1), ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))),
-    )
-    for x, y, z in sorted(cells):
-        side_color = 3 if x == 0 else 0
-        horizontal_color = 1 if z == 0 else 2
-        color = horizontal_color if x == 1 else side_color
-        for delta, corners in sides:
-            if (x + delta[0], y + delta[1], z + delta[2]) in cells:
-                continue
-            face = [vertex(x + dx, y + dy, z + dz) for dx, dy, dz in corners]
-            boundary = []
-            for a, b in zip(face, face[1:] + face[:1]):
-                boundary.append(a)
-                split = edge_splits.get(tuple(sorted((a, b))))
-                if split is not None:
-                    boundary.append(split)
-            face = boundary
-            floor_return_face = (x, y, z) == (1, 0, 0) and delta == (0, 0, 1)
-            post_return_face = y == 0 and z == 1 and (
-                (x == 0 and delta == (1, 0, 0)) or (x == 2 and delta == (-1, 0, 0)))
-            if floor_return_face or post_return_face:
-                # Keep exact floor/room perimeter contact, but recess the
-                # return's center into the solid. A diagonal across three
-                # boundary vertices otherwise duplicates a floor/wall triangle,
-                # producing coplanar colored slivers when viewed from below.
-                parts = [face]
-                if post_return_face and (1 if x == 0 else 2) in post_splits:
-                    anchor, crease = post_splits[1 if x == 0 else 2]
-                    start = face.index(anchor)
-                    rotated = face[start:] + face[:start]
-                    cut = rotated.index(crease)
-                    parts = [rotated[:cut + 1], rotated[cut:] + rotated[:1]]
-                for part in parts:
-                    if len(part) == 3:
-                        faces.append(part)
-                        colors.append(color)
-                        continue
-                    center = sum((Vector(vertices[i]) for i in part), Vector()) / len(part)
-                    center -= Vector(delta) * clearance
-                    center_index = len(vertices)
-                    vertices.append(tuple(center))
-                    for i in range(len(part)):
-                        faces.append([part[i], part[(i + 1) % len(part)], center_index])
-                        colors.append(color)
-            elif 1 not in (x, y, z):
-                # Three-way volumetric miter: the beam farthest from its outer
-                # endpoint owns the color. On each exposed corner face this
-                # gives a fixed diagonal from its outer to its inner corner.
-                # Apply the same rule on front/back, top/bottom, and side faces;
-                # a front-only diagonal leaves square joins on the returns.
-                varying_axes = [axis for axis in range(3) if delta[axis] == 0]
-                distances = [
-                    tuple(corner[axis] if cell == 0 else 1 - corner[axis]
-                          for axis, cell in enumerate((x, y, z)))
-                    for corner in corners]
-                a = next(index for index, distance in enumerate(distances)
-                         if all(distance[axis] == 0 for axis in varying_axes))
-                c = (a + 2) % 4
-                for triangle in ((a, (a + 1) % 4, c), (c, (c + 1) % 4, a)):
-                    beam_axis = max(varying_axes,
-                                    key=lambda axis: sum(distances[i][axis] for i in triangle))
-                    faces.append([face[i] for i in triangle])
-                    colors.append(horizontal_color if beam_axis == 0 else side_color)
-            else:
-                faces.append(face)
-                colors.append(color)
-
-    mesh = bpy.data.meshes.new('Cornell solid structural edge mesh')
-    mesh.from_pydata(vertices, [], faces)
-    mesh.update()
-    if existing:
-        for material in existing.data.materials:
-            mesh.materials.append(material)
-        old_mesh = existing.data
-        existing.data = mesh
-        bpy.data.meshes.remove(old_mesh)
-        frame = existing
-    else:
-        frame = bpy.data.objects.new('CornellStructuralFrame', mesh)
-        bpy.context.collection.objects.link(frame)
-        frame.matrix_world = shell.matrix_world.copy()
-        for polygon, label in zip(list(shell.data.polygons)[10:14], ('green', 'floor', 'ceiling', 'red')):
-            material = shell.data.materials[polygon.material_index]
-            image = next(node.image for node in material.node_tree.nodes if node.type == 'TEX_IMAGE')
-            pixels = image.pixels
-            uv = shell.data.uv_layers.active.data
-            start, end = (uv[polygon.loop_indices[i]].uv for i in (0, 1))
-            rgb = [0.0, 0.0, 0.0]
-            for sample in range(17):
-                coordinate = start.lerp(end, (sample + 0.5) / 17)
-                px = min(image.size[0] - 1, max(0, int(coordinate.x * image.size[0])))
-                py = min(image.size[1] - 1, max(0, int(coordinate.y * image.size[1])))
-                offset = (py * image.size[0] + px) * image.channels
-                for channel in range(3):
-                    rgb[channel] += pixels[offset + channel] / 17
-            mesh.materials.append(emission_material('Cornell structural ' + label, rgba=(*rgb, 1)))
-    for polygon, color in zip(mesh.polygons, colors):
-        polygon.material_index = color
-    check = bmesh.new()
-    check.from_mesh(mesh)
-    if not all(edge.is_manifold for edge in check.edges):
-        raise ValueError('The structural frame must be a closed solid, not overlapping strips')
-    volume = check.calc_volume(signed=True)
-    check.free()
-    if volume <= 0:
-        raise ValueError('The structural frame must have outward-facing surfaces and positive volume')
-    frame['construction'] = 'Connected opaque twelve-edge solid; original front opening; inset inspection panels.'
-    frame['panel_clearance'] = clearance
-    frame['solid_volume'] = volume
-    frame['color_join'] = 'Three-way diagonal beam miters on front, back, top, bottom, and returns.'
-    frame['floor_contact'] = 'Bottom returns follow the original sloped, XY-skewed floor perimeter without moving the floor.'
-    if len(shell.data.polygons) == 14:
-        edit = bmesh.new()
-        edit.from_mesh(shell.data)
-        edit.faces.ensure_lookup_table()
-        bmesh.ops.delete(edit, geom=list(edit.faces)[10:14], context='FACES_ONLY')
-        edit.to_mesh(shell.data)
-        edit.free()
-        shell.data.update()
-    print(f'SOLID FRAME: {len(mesh.polygons)} faces, closed manifold, volume {volume:.8f}', flush=True)
-    return frame
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True)
@@ -285,8 +62,9 @@ def main():
     shell = bpy.data.objects.get('Cornell walls — 5% thick, diagonal corner joins')
     blocks = bpy.data.objects.get('Original interior blocks — unchanged')
     panel = bpy.data.objects.get('Ceiling light — white inside, faded through exterior roof')
-    if not all((shell, blocks, panel)) or len(shell.data.polygons) not in (10, 14):
-        raise ValueError('Expected an approved thick-wall preview or a corrected structural preview')
+    frame = bpy.data.objects.get('CornellStructuralFrame')
+    if not all((shell, blocks, panel, frame)) or len(shell.data.polygons) != 10:
+        raise ValueError('Expected the repaired Blender source with its authored structural frame')
 
     # An interior shadow image on a second, lower plane creates parallax ghosts.
     # Use a neutral dark inspection surface instead, leaving the interior image
@@ -365,7 +143,7 @@ def main():
     # is 11 x 10.5 x 10.9516: its missing front thickness leaves depth too short.
     # Apply the same affine transform to every mesh, preserving UVs and the room.
     # Record it for the receiver/path data, which stays in original source units.
-    objects = (shell, blocks, panel)
+    objects = (shell, blocks, panel, frame)
     vertices = [obj.matrix_world @ vertex.co for obj in objects for vertex in obj.data.vertices]
     minimum = Vector(tuple(min(v[axis] for v in vertices) for axis in range(3)))
     maximum = Vector(tuple(max(v[axis] for v in vertices) for axis in range(3)))
@@ -383,7 +161,7 @@ def main():
     bpy.context.view_layer.update()
     assert max(shell.dimensions) - min(shell.dimensions) < 0.00001, tuple(shell.dimensions)
     print(f'CUBIC SOURCE: outer dimensions {tuple(shell.dimensions)}; trace scale {list(scene["traceSourceToModelScale"])}', flush=True)
-    frame = structural_frame(shell)
+    validate_frame(frame, [shell])
     scene.camera = bpy.data.objects['01 — Front, all four diagonal joins']
     scene.render.filepath = str(args.preview.with_suffix('.png').resolve())
     bpy.ops.wm.save_as_mainfile(filepath=str(args.preview.resolve()))
