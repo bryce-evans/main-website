@@ -49,8 +49,15 @@ class MainPortalCube {
     this.scene = scene;
 
     const mobile = isMobileDevice();
-    // Grow the canvas and projection together, retaining full-orbit clearance.
-    const cam_size = (mobile ? 105 : 60) * Math.min(1, width / (mobile ? 940.8 : 537.6));
+    // iPad desktop-mode user agents must not impose the desktop pixel-size cap.
+    const tablet = window.matchMedia(
+      '(hover: none) and (pointer: coarse) and (min-device-width: 600px) and (min-device-height: 600px)'
+    ).matches;
+    // A fixed view of the cube's bounding sphere clears every orbit angle.
+    // Never refit to projected bounds: that changes apparent scale while turning.
+    const cam_size = tablet ?
+      Math.min(width, height) * 0.98 / (5 * Math.sqrt(3)) :
+      (mobile ? 105 : 60) * Math.min(1, width / (mobile ? 940.8 : 537.6));
 
     // Fixed-distance orbiting and the 20-unit camera-centered knot backdrop fit
     // within 50 units. A 1000-unit range wastes 24-bit orthographic depth precision

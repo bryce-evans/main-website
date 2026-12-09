@@ -314,12 +314,19 @@ import `three` rather than relying on a page-created global. For console
 inspection, `window.cube_scene` exposes the running controller.
 
 The canvas footprint is **20% larger on desktop** than the panel-layout baseline:
-the central grid column is `min(62.4%, 33.6em)`. Touch layouts use **84%**,
-making the mobile cube about **15% larger** than the previous 72.8% column.
-Camera framing grows with
-the canvas, retaining clearance throughout a full orbit rather than clipping
-a zoomed cube. The earlier 52% column and proportional camera reduction made
-the mobile cube smaller than its former fixed 42em canvas.
+the central grid column is `min(62.4%, 33.6em)`. Touch layouts use **92%**,
+making the mobile canvas about **9.5% wider** than the previous 84% column.
+Phone and desktop camera framing remain unchanged. Touch tablets (coarse pointer,
+no hover, and a screen short side of at least 600 CSS pixels) use a fixed
+orthographic view sized to the 10-unit cube's bounding sphere, with 2% clearance
+across the canvas's shorter dimension. The normal portrait view has roughly
+**14% page padding per side**; the silhouette naturally widens and narrows as
+it turns. This small increase from the former 12% fitted padding preserves full-orbit
+clearance without zooming. Never refit projected bounds during rotation: camera
+projection, zoom, orbit distance and cube scale remain fixed through the intro
+and user orbiting. Detection does not depend on the user agent: iPad's Mac-style
+user agent must not impose the desktop pixel-size cap.
+Only camera framing changes—canvas, title, links and footer retain their layout.
 The angled footer remains bottom-anchored on tall viewports. Its short-screen
 minimum top offset is the title block's bottom minus **32 CSS pixels**; the
 diagonal's transparent upper area keeps the color below the links.
@@ -360,11 +367,11 @@ opening stage advances **directly to Cornell**, not to a second colorful stage.
 It then loops through **Cornell boxes → metallic knots → colorful geometry**.
 Every stage, including the opening stage, uses the same completion rule:
 
-**Reveal 6 fresh side scenes within any rolling 1.5-second window.**
+**Reveal 8 fresh side scenes within any rolling 1.5-second window.**
 
 This targets a short, fast spin rather than moderate face-to-face browsing.
-The nominal reveal rate is 4 per second, up from 3.3 with the previous 10-in-3s
-setting. Reveals are not quarter-turns: multiple faces can become visible together,
+The nominal reveal rate is about 5.33 per second. Reveals are not quarter-turns:
+multiple faces can become visible together,
 and scene preparation can limit fresh replacements. Tune `SceneAct.reveal_count`
 and `SceneAct.reveal_window` together; this is a reveal-rate proxy, not a direct
 angular-velocity threshold.
@@ -380,7 +387,7 @@ Reveals older than 1.5 seconds expire. There is no time-only deadline or
 generated-side cap: slow rotation or waiting alone cannot advance the stage.
 After each stage change, a separate **five-second cooldown** blocks another
 change. Reveals still count and expire during the cooldown. Completion is checked
-against the current rolling window every frame, not latched: six fresh reveals
+against the current rolling window every frame, not latched: eight fresh reveals
 must still be within the last 1.5 seconds when the cooldown allows a transition.
 A fast burst early in the cooldown cannot cause a delayed transition after it
 expires while the user slows down or stops. A qualifying trigger advances on the
@@ -457,7 +464,7 @@ reload message rather than publishing incomplete content.
 Reveal history and assignment tracking reset on every stage, so leftover scenes
 from an earlier stage or cycle do not count. `getActInfo()` reports generated
 sides, `recentReveals` in the rolling window, reveal progress, and the
-`reveal_count: 6` and `reveal_window: 1500` requirement. `scenesPrepared` and
+`reveal_count: 8` and `reveal_window: 1500` requirement. `scenesPrepared` and
 `preparationError` describe the current spare pool; `nextAct` exposes the upcoming
 type, loading/ready/error status, and number of prepared scenes.
 
@@ -1091,6 +1098,12 @@ error document without first changing the requested URL. The Python development
 server does **not** install that fallback, and the app spec does not explicitly
 configure an error document; verify the host's error-document setting when
 deploying. No routing setting is changed by the organizational cleanup.
+
+The fallback script runs after its loading and not-found elements have parsed.
+Missing URLs with file extensions show the 404 message immediately; extensionless
+URLs first check their HTML candidate. Running this script in the document head
+without waiting for the DOM throws on the missing elements and leaves “Loading…”
+visible indefinitely.
 
 For route smoke checks, load the canonical pages, follow `/resume`, check local
 asset responses, and exercise the extensionless aliases with the host's custom

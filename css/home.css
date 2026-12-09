@@ -246,7 +246,7 @@
 @media only screen and (hover: none) and (pointer: coarse) {
   #cube-stage {
     position: relative;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 84%) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 92%) minmax(0, 1fr);
     gap: 8px;
   }
 
