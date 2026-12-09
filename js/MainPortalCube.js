@@ -49,10 +49,13 @@ class MainPortalCube {
     this.scene = scene;
 
     const mobile = isMobileDevice();
-    // Keep the whole rotating cube inside its narrower, panel-flanked column.
-    const cam_size = (mobile ? 75 : 50) * Math.min(1, width / (mobile ? 672 : 448));
+    // Grow the canvas and projection together, retaining full-orbit clearance.
+    const cam_size = (mobile ? 105 : 60) * Math.min(1, width / (mobile ? 940.8 : 537.6));
 
-    const camera = new THREE.OrthographicCamera(width / -cam_size, width / cam_size, height / cam_size, height / -cam_size, 1, 1000);
+    // Fixed-distance orbiting and the 20-unit camera-centered knot backdrop fit
+    // within 50 units. A 1000-unit range wastes 24-bit orthographic depth precision
+    // at Cornell's shallow floor/frame joins, making fitted corners flicker.
+    const camera = new THREE.OrthographicCamera(width / -cam_size, width / cam_size, height / cam_size, height / -cam_size, 1, 50);
 
     // Compensate for initial turn
     camera.position.set(8.6, 5.3, 12.2);
@@ -338,9 +341,8 @@ class MainPortalCube {
 
       // The 1.5s intro begins with the first published frame, never preparation.
       if (start_time === null) {
-        start_time = performance.now();
+        start_time = time_ms;
         renderer.domElement.style.opacity = '';
-        if (!self.cornellDemo) self.playbook.startPreparation();
       }
       requestAnimationFrame(render_loop);
     }

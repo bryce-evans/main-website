@@ -2,6 +2,9 @@ import { RandomGeometryScene } from './scenes/RandomGeometryScene.js';
 import { BoxGeometryScene } from './scenes/BoxGeometryScene.js';
 import { CornellBoxScene } from './scenes/CornellBoxScene.js';
 import { TorusKnotScene } from './scenes/TorusKnotScene.js';
+import { getCornellVariant } from './scenes/CornellVariants.js';
+
+const CORNELL_STAGE_ORDER = ['cornell-box', 'cornell-box-2', 'cornell-box-3', 'cornell-box-4', 'cornell-box-5'];
 
 // Keep scene construction and GPU preparation out of the gesture/render call stack.
 function waitForIdle() {
@@ -24,8 +27,9 @@ class SceneAct {
   constructor(actType, options = {}) {
     this.actType = actType; // 'initial', 'colorful_geo', 'cornell_box', 'knots'
 
-    this.reveal_count = 10;
-    this.reveal_window = 3000; // milliseconds
+    // Require a short, fast burst rather than sustained face-to-face browsing.
+    this.reveal_count = 6;
+    this.reveal_window = 1500; // milliseconds
 
     // Configuration for scene generation
     this.sceneConfigs = options.sceneConfigs || [];
@@ -36,7 +40,7 @@ class SceneAct {
   /**
    * Generate a scene for the given side index
    */
-  generateScene(sideIndex, generationIndex = 0) {
+  generateScene(sideIndex, generationIndex = 0, variant = 'cornell-box') {
     switch (this.actType) {
       case 'initial': {
         // Use specific configuration for each side
@@ -63,7 +67,7 @@ class SceneAct {
       }
 
       case 'cornell_box':
-        return new CornellBoxScene({ 'size': 5 });
+        return new CornellBoxScene({ size: 5, variant });
 
       default:
         return new RandomGeometryScene({ 'size': 5 });
@@ -83,6 +87,9 @@ class CubePlaybook {
       (geometryType === undefined || RandomGeometryScene.geometryTypes.includes(geometryType)) &&
       extra === undefined) || selection === 'cornell_box' || selection === 'knots';
     this.sceneOverride = validSelection ? sceneType : null;
+    this.cornellVariantOverride = this.sceneOverride === 'cornell_box' ?
+      getCornellVariant(params.get('variant') ?? undefined).id : null;
+    this.nextCornellIndex = 0;
 
     let knotParameters;
     if (this.sceneOverride === 'knots' && (params.has('p') || params.has('q'))) {
@@ -124,7 +131,7 @@ class CubePlaybook {
     this.stageCooldownUntil = 0;
     this.currentPool = this.createPool(0);
     this.nextAct = null;
-    this.preparationRunning = false;
+    this.preparationTask = null;
     this.preparationStarted = false;
     this.disposed = false;
 
@@ -136,10 +143,20 @@ class CubePlaybook {
   }
 
   createPool(index) {
+    let variant = null;
+    if (this.schedule[index].actType === 'cornell_box') {
+      // Reserve the visit's variant before preload; all faces and spares share it.
+      variant = this.cornellVariantOverride ?? CORNELL_STAGE_ORDER[this.nextCornellIndex];
+      if (!this.cornellVariantOverride) {
+        this.nextCornellIndex = (this.nextCornellIndex + 1) % CORNELL_STAGE_ORDER.length;
+      }
+    }
     return {
       index,
+      variant,
       scenes: Array(6).fill(null),
       generated: 0,
+      assets: null,
       assetsReady: false,
       error: null,
       cancelled: false
@@ -147,9 +164,21 @@ class CubePlaybook {
   }
 
   async prepareActAssets(pool) {
-    if (pool.assetsReady) return;
+    if (pool.cancelled || this.disposed || pool.assetsReady) return;
     if (this.schedule[pool.index].actType === 'knots') await TorusKnotScene.preloadAssets();
-    pool.assetsReady = true;
+    if (this.schedule[pool.index].actType === 'cornell_box') {
+      const assets = pool.assets ??= CornellBoxScene.retainAssets(pool.variant);
+      try {
+        await assets.ready;
+      } catch (error) {
+        if (pool.assets === assets) {
+          pool.assets = null;
+          assets.release();
+        }
+        throw error;
+      }
+    }
+    if (!pool.cancelled && !this.disposed) pool.assetsReady = true;
   }
 
   /**
@@ -160,21 +189,44 @@ class CubePlaybook {
     this.prepareScene = prepareScene;
     this.onPreparationError = onPreparationError;
     const scenes = [];
+    const requireActive = () => {
+      if (this.disposed) throw new Error('Cube scene preparation was cancelled');
+    };
     try {
+      requireActive();
+      // Fetch the upcoming family while opening geometry is being prepared.
+      this.createNextAct();
+      const nextAssets = this.nextAct && this.prepareActAssets(this.nextAct).catch(error => {
+        this.nextAct.error = error;
+        this.reportPreparationError(this.nextAct, error);
+      });
       await this.prepareActAssets(this.currentPool);
+      requireActive();
       const count = this.sceneOverride === 'cornell_box' ? 1 : 6;
       for (let side = 0; side < count; side++) {
         await waitForIdle();
-        const scene = this.getCurrentAct().generateScene(side, this.currentPool.generated++);
+        requireActive();
+        const scene = this.getCurrentAct().generateScene(side, this.currentPool.generated++, this.currentPool.variant);
         scenes.push(scene);
         await scene.ready;
+        requireActive();
         if (scene.isReady === false) throw new Error(`Could not load ${this.getCurrentAct().actType}`);
       }
       // The Cornell preview is one room viewed through six faces, not six rooms.
       if (count === 1)
         while (scenes.length < 6) scenes.push(scenes[0]);
       await prepareInitialScenes(scenes);
+      requireActive();
       for (let side = 0; side < 6; side++) this.assignSide(side);
+      await nextAssets;
+      requireActive();
+      // No first-use model/shader work may compete with the opening turn or
+      // an immediate drag into Cornell. Fill both pools before publication.
+      if (this.sceneOverride !== 'cornell_box') {
+        this.preparationStarted = true;
+        await this.schedulePreparation();
+      }
+      requireActive();
       return scenes;
     } catch (error) {
       for (const scene of new Set(scenes)) scene.dispose?.();
@@ -225,13 +277,6 @@ class CubePlaybook {
     return this.schedule[this.currentActIndex];
   }
 
-  startPreparation() {
-    if (this.preparationStarted || this.disposed) return;
-    this.preparationStarted = true;
-    this.createNextAct();
-    this.schedulePreparation();
-  }
-
   createNextAct() {
     if (this.sceneOverride || this.nextAct) return;
     const index = this.currentActIndex + 1 < this.schedule.length ? this.currentActIndex + 1 : 1;
@@ -243,16 +288,17 @@ class CubePlaybook {
   }
 
   schedulePreparation() {
-    if (!this.preparationStarted || this.preparationRunning || this.disposed) return;
-    this.preparationRunning = true;
+    if (!this.preparationStarted || this.disposed) return;
+    if (this.preparationTask) return this.preparationTask;
     // The worker handles individual failures; this final handler also contains
     // unexpected scheduler errors instead of creating an unhandled rejection.
-    this.replenishScenes().catch(error => {
+    this.preparationTask = this.replenishScenes().catch(error => {
       this.currentPool.error = error;
       this.reportPreparationError(this.currentPool, error);
     }).finally(() => {
-      this.preparationRunning = false;
+      this.preparationTask = null;
     });
+    return this.preparationTask;
   }
 
   async replenishScenes() {
@@ -273,7 +319,7 @@ class CubePlaybook {
         if (!isCurrent()) continue;
         await this.prepareActAssets(pool);
         if (!isCurrent()) continue;
-        scene = this.schedule[pool.index].generateScene(side, pool.generated++);
+        scene = this.schedule[pool.index].generateScene(side, pool.generated++, pool.variant);
         await scene.ready;
         if (!isCurrent()) continue;
         if (scene.isReady === false) throw new Error(`Could not load ${this.schedule[pool.index].actType}`);
@@ -302,6 +348,9 @@ class CubePlaybook {
     pool.cancelled = true;
     for (const scene of pool.scenes) scene?.dispose?.();
     pool.scenes.fill(null);
+    pool.assets?.release();
+    pool.assets = null;
+    pool.assetsReady = false;
   }
 
   dispose() {
@@ -362,12 +411,14 @@ class CubePlaybook {
     return {
       actIndex: this.currentActIndex,
       actType: currentAct.actType,
+      variant: this.currentPool.variant,
       sidesGenerated: this.sidesGenerated,
       recentReveals: this.revealTimes.length,
       scenesPrepared: this.currentPool.scenes.filter(Boolean).length,
       preparationError: this.currentPool.error?.message ?? null,
       nextAct: this.nextAct ? {
         actType: this.schedule[this.nextAct.index].actType,
+        variant: this.nextAct.variant,
         status: this.nextAct.error ? 'error' : this.nextAct.scenes.every(Boolean) ? 'ready' : 'loading',
         scenesPrepared: this.nextAct.scenes.filter(Boolean).length,
         error: this.nextAct.error?.message ?? null

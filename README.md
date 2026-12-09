@@ -5,11 +5,13 @@ graphics, photography, and an interactive WebGL portal cube.
 
 ## Features
 
-- **Interactive cube:** drag to explore; reveal 10 new side scenes within 3 seconds
+- **Interactive cube:** drag to explore; reveal 6 new side scenes within 1.5 seconds
   to advance through colorful geometry, Cornell rooms, and metallic knots.
 - **Playful geometry:** bouncing cubes, falling cone faces, spiking polyhedra,
   and rippling toruses respond to the pointer.
-- **Cornell rooms:** hover to explore illustrated light paths and sampled colors.
+- **Cornell rooms:** one complete room per visit, cycling through boxes 1–5.
+  Only the next room preloads; retired rooms release their assets. Hover to explore
+  illustrated light paths and sampled colors in [the tabbed report](cornell-comparison.html).
 - **Metallic knots:** hover near moving balls to reveal local tube cutouts;
   click or tap a knot to reveal all its balls for three seconds.
 - **Smooth exploration:** upcoming scene sets preload in the background, with

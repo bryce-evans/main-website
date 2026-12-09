@@ -1,0 +1,57 @@
+{
+  "id": "cornell-box-5",
+  "title": "Cornell mirror and glass spheres",
+  "reference": "https://graphics.stanford.edu/~henrik/images/imgs/cboxgi.jpg",
+  "description": "Reconstruction of Henrik Wann Jensen's global-illumination Cornell scene: a rear-left mirror sphere and front-right glass sphere between muted red and purple-blue walls.",
+  "seed": 7321,
+  "walls": {
+    "left": [0.55, 0.13, 0.15],
+    "right": [0.16, 0.12, 0.5],
+    "back": [0.64, 0.64, 0.64],
+    "floor": [0.64, 0.64, 0.64],
+    "ceiling": [0.64, 0.64, 0.64]
+  },
+  "floorRoughness": 1,
+  "light": {
+    "size": [3.2, 2.0],
+    "center": [0, 0, 9.98],
+    "radiance": 24
+  },
+  "objects": [
+    {
+      "name": "Rear left mirror sphere",
+      "shape": "sphere",
+      "location": [-2.35, 1.7, 1.65],
+      "radius": 1.65,
+      "material": {
+        "kind": "mirror",
+        "color": [0.97, 0.97, 0.97],
+        "roughness": 0
+      }
+    },
+    {
+      "name": "Forward right glass sphere",
+      "shape": "sphere",
+      "location": [2.3, -0.5, 1.65],
+      "radius": 1.65,
+      "material": {
+        "kind": "glass",
+        "color": [1, 1, 1],
+        "roughness": 0,
+        "ior": 1.5
+      }
+    }
+  ],
+  "camera": {
+    "location": [0, -15, 5.4],
+    "target": [0, 0, 5],
+    "lens": 35
+  },
+  "notes": [
+    "The supplied image is Stanford's cboxgi.jpg from Henrik Wann Jensen's Ray Tracing, Photon Mapping, and Global Illumination comparison series, dated 2000 in the image.",
+    "Stanford supplies rendered reference images and algorithm descriptions, not original geometry or exact material parameters. Geometry, linear reflectance values, light dimensions, and camera are visual reconstructions.",
+    "The rear-left sphere is an ideal mirror; the forward-right sphere is clear dielectric glass with reconstructed index of refraction 1.5. Both rest on the diffuse floor.",
+    "The open front must remain black in the scene environment, preserving the distinctive dark central opening reflected in the mirror sphere. No exterior fill lighting or opaque front wall is used.",
+    "The reference's bright glass caustic was photon mapped. Reconstructed Cycles caustics and sampled browser light paths are approximations rather than the original photon-map solution."
+  ]
+}

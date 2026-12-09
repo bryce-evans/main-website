@@ -5,8 +5,8 @@ const ENVIRONMENTS = [{
     background: new URL('../../images/environments/studio-small-09-background.jpg', import.meta.url).href
   },
   {
-    reflection: new URL('../../images/environments/venice-sunset.jpg', import.meta.url).href,
-    background: new URL('../../images/environments/venice-sunset-background.jpg', import.meta.url).href
+    reflection: new URL('../../images/environments/deep-space.jpg', import.meta.url).href,
+    background: new URL('../../images/environments/deep-space-background.jpg', import.meta.url).href
   }
 ];
 const environments = new Map();
@@ -16,7 +16,6 @@ const backgroundGeometry = new THREE.SphereGeometry(1, 48, 24);
 const METAL_COLORS = [0xe8e8e8, 0xffd36a, 0xc9ac62, 0xd88757, 0x737880];
 const BALL_CUTOUT_SCALE = 1.35; // Local spherical opening relative to tube radius
 const REVEAL_SECONDS = 0.8;
-const HOLD_SECONDS = 3;
 const RESTORE_SECONDS = 1.4;
 const BALL_LAP_SECONDS = 4;
 const ROTATION_SPEED = 2 * Math.PI / 60;
@@ -51,7 +50,7 @@ function getEnvironment(source) {
 
 class TorusKnotScene extends THREE.Scene {
   static preloadAssets() {
-    // Both panorama choices are downloaded before any knot pool is prepared.
+    // All panorama choices are downloaded before any knot pool is prepared.
     return Promise.all(ENVIRONMENTS.map(source => getEnvironment(source).ready));
   }
 
@@ -108,6 +107,7 @@ class TorusKnotScene extends THREE.Scene {
 
     this.revealAmount = 0;
     this.revealFrom = 0;
+    this.revealTarget = 0;
     this.lastClickTime = null;
     this.proximityPointer = { value: new THREE.Vector2() };
     this.proximityAspect = { value: 1 };
@@ -228,6 +228,7 @@ if (gl_FrontFacing && cutoutRadius > 0.0) {
     if (object !== this.knot && !this.balls.includes(object)) return;
     this.updateAnimations(0, now);
     this.revealFrom = this.revealAmount;
+    this.revealTarget = 1 - this.revealTarget;
     this.lastClickTime = now;
     this.updateAnimations(0, now);
   }
@@ -261,14 +262,10 @@ if (gl_FrontFacing && cutoutRadius > 0.0) {
 
     if (this.lastClickTime !== null) {
       const elapsed = Math.max(0, now - this.lastClickTime);
-      if (elapsed < HOLD_SECONDS) {
-        this.revealAmount = THREE.MathUtils.lerp(this.revealFrom, 1,
-          THREE.MathUtils.smoothstep(elapsed, 0, REVEAL_SECONDS));
-      } else {
-        this.revealAmount = 1 - THREE.MathUtils.smoothstep(
-          elapsed - HOLD_SECONDS, 0, RESTORE_SECONDS);
-        if (this.revealAmount === 0) this.lastClickTime = null;
-      }
+      const duration = this.revealTarget ? REVEAL_SECONDS : RESTORE_SECONDS;
+      this.revealAmount = THREE.MathUtils.lerp(this.revealFrom, this.revealTarget,
+        THREE.MathUtils.smoothstep(elapsed, 0, duration));
+      if (elapsed >= duration) this.lastClickTime = null;
     }
 
     this.clickCutoutRadius.value = this.knot.geometry.parameters.tube *

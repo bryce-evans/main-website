@@ -47,7 +47,7 @@ build step. `resume/` and `webgl-portals/` are independent Git submodules.
    Check `window.cube_scene.playbook.getActInfo()` and cold-cache asset requests
    to confirm the upcoming set is prepared before its transition.
 5. For knot changes, check center/corner proximity, stationary-pointer ball motion,
-   cube exit/re-entry, and click/tap overrides with timed closure while orbiting.
+   cube exit/re-entry, and persistent click/tap toggles while orbiting.
    The shell stays metallic; nearer branches still occlude distant balls.
 6. For pointer changes, exercise mouse and touch, interrupted gestures, pointer
    capture loss, and leaving/re-entering shapes. For routing or deployment changes,
@@ -103,8 +103,9 @@ An HTML/CSS/JS reference audit found no active website references to the other
 paper textures, `canvas-alpha.png`, Merriweather, `Museo_Slab_500_2.otf`,
 `SplendidB.ttf`, `atwriter.ttf`, or the empty `fonts/verlag` file. They remain
 unchanged: absence of a code reference does not establish that a public asset URL
-has no external consumers. Font license files and `images/favicon.ico` are also
-retained. Asset removal or relocation requires a separate public-URL decision.
+has no external consumers. Font license files are also retained. The homepage
+explicitly links `images/favicon.ico` rather than requesting a missing root
+`/favicon.ico`. Asset removal or relocation requires a separate public-URL decision.
 
 ## Link previews
 
@@ -192,8 +193,22 @@ npm run serve
 npm run serve -- 8766
 ```
 
-Open the corresponding `http://127.0.0.1:<port>/` URL. The server binds only to
-localhost and serves files without a build step.
+Open the corresponding `http://127.0.0.1:<port>/` URL. `scripts/serve.py` binds only
+to localhost and serves the deployment root without a build step. All responses
+send `Cache-Control: no-store`: unversioned ES modules must not mix old cached
+startup code with newly edited dependencies. This is a development-only policy;
+it does not configure production caching.
+
+After switching from the old `python3 -m http.server` command, restart the server
+using `npm run serve` and hard-reload once (Chrome on macOS: Cmd+Shift+R) to discard
+assets cached before this policy existed. An observed stale `main.js` called
+`render()` before `cube.ready`, leaving the canvas transparent even after
+preparation finished. Current startup awaits readiness.
+
+For refresh failures, inspect same-origin failed requests and their initiators.
+The homepage does not load Sentry, Kudos, Facebook Pixel, Google Analytics, or
+DoubleClick scripts. Errors from those scripts can come from browser extensions;
+compare with an extension-free browser profile before changing site CORS policy.
 
 ### Debug Mode
 
@@ -204,7 +219,29 @@ Press `D` to toggle debug mode, which allows you to view individual portal scene
 ### Shape Interactions
 
 Move the pointer across a procedural shape inside a portal to animate it.
-Motion stays bounded. Shapes activate on hover entry, except toruses, which require movement:
+Motion stays bounded. Mouse hover entry activates shapes except toruses, which
+require movement. Touch users can tap the same shapes instead:
+
+- Cubes, icosahedra, and tetrahedra receive a bounded animation impulse of **2**,
+  half the former touch strength of 4. Mouse impulses and decay are unchanged.
+- A cone tap drops only the touched triangle; a dodecahedron tap raises only the
+  touched pentagon. Their existing restoration timers remain unchanged.
+- A torus tap launches a strong ripple at the touched point, equivalent to a
+  mouse speed of six normalized canvas units per second. The existing smooth
+  ramp, wave spacing, overlap limits, and decay still apply.
+- A Cornell tap on the open front selects a visible receiver and leaves its
+  representative paths, marker, and RGB annotation visible after release.
+  The receiver stays fixed through orbit momentum and subsequent touch drags;
+  only another valid canvas tap picks again. Mouse input, loss of focus, or
+  retirement of the selected scene clears the selection.
+- Knot taps toggle the all-ball reveal on or off, without an inactivity timeout.
+
+Alternatives use the event's `pointerType`, not device detection, so touch and
+mouse work independently on hybrid devices. Taps activate on release, only
+within the canvas and within five CSS pixels of the press. Crossing that
+threshold, adding a second finger, or cancelling the gesture prevents tap
+activation; dragging remains an orbit gesture. Touch never leaves persistent
+shape hover or knot proximity behind; only Cornell's readable selection persists.
 
 - **Cubes:** the original breathing bounce.
 - **Cones:** only the triangle touched by the pointer detaches; there is no automatic
@@ -276,9 +313,20 @@ entry and movement with object-local hit coordinates.
 import `three` rather than relying on a page-created global. For console
 inspection, `window.cube_scene` exposes the running controller.
 
+The canvas footprint is **20% larger on desktop** than the panel-layout baseline:
+the central grid column is `min(62.4%, 33.6em)`. Touch layouts use **84%**,
+making the mobile cube about **15% larger** than the previous 72.8% column.
+Camera framing grows with
+the canvas, retaining clearance throughout a full orbit rather than clipping
+a zoomed cube. The earlier 52% column and proportional camera reduction made
+the mobile cube smaller than its former fixed 42em canvas.
+The angled footer remains bottom-anchored on tall viewports. Its short-screen
+minimum top offset is the title block's bottom minus **32 CSS pixels**; the
+diagonal's transparent upper area keeps the color below the links.
+
 The opening cube turn runs for **1.5 seconds**, using cubic ease-out over a fixed
-**5-radian** arc. Its clock starts after the first cube render, so module loading
-and initial shader setup do not consume the animation. Without user input, the
+**5-radian** arc. Its clock uses the first published animation-frame timestamp,
+so module loading and initial shader setup do not consume the animation. Without user input, the
 final camera angle is clamped to **0.62 radians**, and scene swapping starts after
 the intro. Starting a user orbit cancels the intro and enables swapping and reveal
 counting immediately. The `?scene=cornell_box` preview skips the opening turn.
@@ -295,8 +343,11 @@ This prevents stale touch IDs from disabling rotation while animation continues.
 
 Scene replacement calls `dispose()` on retired content. Procedural scenes release
 their generated geometry/materials, including interaction overlays and picking
-proxies; caller-supplied box objects remain borrowed. Cornell scenes release only
-their own light-path overlays and endpoint marker, not the shared model assets.
+proxies; caller-supplied box objects remain borrowed. Each Cornell scene releases
+its own overlays and its lease on the shared package. The package remains alive
+while any preload pool or installed scene owns it, including visible old-stage
+faces. The final release disposes model geometries, materials, textures, decoded
+image bitmaps and environment, and drops the hydrated receiver/path data.
 A retired Cornell scene cannot attach its model after an asynchronous load.
 Knot geometries are cached by `(p, q)` and the environment map stays shared.
 The normal playbook samples from the 49 `(p, q)` pairs with both values in `1–7`,
@@ -309,7 +360,14 @@ opening stage advances **directly to Cornell**, not to a second colorful stage.
 It then loops through **Cornell boxes → metallic knots → colorful geometry**.
 Every stage, including the opening stage, uses the same completion rule:
 
-**Reveal 10 fresh side scenes within any rolling 3-second window.**
+**Reveal 6 fresh side scenes within any rolling 1.5-second window.**
+
+This targets a short, fast spin rather than moderate face-to-face browsing.
+The nominal reveal rate is 4 per second, up from 3.3 with the previous 10-in-3s
+setting. Reveals are not quarter-turns: multiple faces can become visible together,
+and scene preparation can limit fresh replacements. Tune `SceneAct.reveal_count`
+and `SceneAct.reveal_window` together; this is a reveal-rate proxy, not a direct
+angular-velocity threshold.
 
 A reveal counts only when a loaded scene is actually visible, once per assignment
 to a cube face. Generating a hidden scene does not count; neither does keeping a
@@ -318,12 +376,12 @@ replacement on the same physical face can count again. The automatic intro does
 not count. Starting a user orbit cancels the intro immediately and enables reveal
 counting; it never forces a drag to wait for the intro to finish.
 
-Reveals older than three seconds expire. There is no time-only deadline or
+Reveals older than 1.5 seconds expire. There is no time-only deadline or
 generated-side cap: slow rotation or waiting alone cannot advance the stage.
 After each stage change, a separate **five-second cooldown** blocks another
 change. Reveals still count and expire during the cooldown. Completion is checked
-against the current rolling window every frame, not latched: ten fresh reveals
-must still be within the last three seconds when the cooldown allows a transition.
+against the current rolling window every frame, not latched: six fresh reveals
+must still be within the last 1.5 seconds when the cooldown allows a transition.
 A fast burst early in the cooldown cannot cause a delayed transition after it
 expires while the user slows down or stops. A qualifying trigger advances on the
 next frame even if background preparation is still running.
@@ -340,6 +398,11 @@ If the cube stays still, its visible faces remain unchanged.
 Every scene must finish preparation before installation, including initial scenes
 and URL-pinned previews. `MainPortalCube.ready` gates startup: the canvas stays
 transparent until scene preparation and an outer-cube warm render finish.
+Normal startup also fills all six opening spares and all six first-Cornell
+scenes before publication. Cornell model/data requests start alongside opening
+scene preparation, not after the first visible frame. This deliberately extends
+the initial transparent interval to keep model parsing, first shader compilation
+and GPU uploads out of the intro and immediate first-stage transition.
 The intro clock starts with the first published frame, not during preparation.
 
 A single background worker alternates between a replenished pool of up to **six
@@ -347,7 +410,8 @@ current-stage spares** and the next stage's first **six scenes**, with at most o
 scene in flight. Construction never runs in the scene-swap callback. If a spare
 is missing, the installed face remains and its replacement stays pending.
 Initial-stage spares preserve each face's configured box or procedural scene.
-URL-pinned previews replenish their own family without preparing other families.
+URL-pinned previews prepare and replenish their own family without preparing
+other families; the shared Cornell preview needs no spare pool.
 
 Preparation awaits all model, saved-path and texture loading, initializes
 procedural geometry and interaction materials **before** `compileAsync`, and
@@ -357,12 +421,22 @@ Separate frame opportunities precede setup, compilation and the warm draw; an
 asynchronously polled WebGL fence confirms submitted GPU work has completed.
 This does not move JavaScript construction or driver calls off the main thread,
 but prevents deferring known setup work until a scene's first visible frame.
-Cornell's model and recorded paths stay cached; both knot environment choices
-download before any knot scenes are constructed.
+Cornell assets stay shared only while a pool or live scene retains them; both knot
+environment choices download before any knot scenes are constructed.
 
-Concurrent Cornell scenes share one in-flight model request and one saved-path
-request, then cache the resolved model and hydrated path data. Both must finish
-before the scene is ready. A model connection failure (`TypeError`), HTTP 408/429, or HTTP 5xx
+Only the **immediately upcoming Cornell package** preloads during the opening
+geometry or later colorful-geometry stage. The other four Cornell packages are
+not fetched. Knots prepare colorful geometry, not the subsequent Cornell visit.
+After Cornell, its package is released once its last installed face retires;
+later visits load it again. A still-visible old face can temporarily retain its
+previous package alongside an upcoming one; it must never be disposed early.
+
+Concurrent Cornell scenes of the same variant share one in-flight model request,
+one sampled-data request and, for candidates, one environment request. Pools and
+scenes own explicit leases. Cancellation releases pool ownership; partial failures
+and late completions dispose unclaimed resources without evicting a newer retry.
+All selected assets
+must finish before scene readiness. A model connection failure (`TypeError`), HTTP 408/429, or HTTP 5xx
 gets one retry; a permanent HTTP error such as 404 does not. A final rejection
 clears the shared promise rather than poisoning later loads. `CornellBoxScene.ready`
 rejects with the original error, so the preloader reports the actual cause instead
@@ -383,7 +457,7 @@ reload message rather than publishing incomplete content.
 Reveal history and assignment tracking reset on every stage, so leftover scenes
 from an earlier stage or cycle do not count. `getActInfo()` reports generated
 sides, `recentReveals` in the rolling window, reveal progress, and the
-`reveal_count: 10` and `reveal_window: 3000` requirement. `scenesPrepared` and
+`reveal_count: 6` and `reveal_window: 1500` requirement. `scenesPrepared` and
 `preparationError` describe the current spare pool; `nextAct` exposes the upcoming
 type, loading/ready/error status, and number of prepared scenes.
 
@@ -420,12 +494,33 @@ sampling does not distort these distributions. Values of `1` can produce
 unknotted loops.
 Explicit URL winding parameters pin the preview instead of randomizing it.
 Opening faces and colorful-geometry acts never contain knots.
-Each knot scene randomly selects one of two locally bundled Poly Haven panoramas:
-[Studio Small 09](https://polyhaven.com/a/studio_small_09) or
-[Venice Sunset](https://polyhaven.com/a/venice_sunset), both
-[CC0](https://polyhaven.com/license). Their tone-mapped JPEGs are resized to
-**2048×1024** in `images/environments/`. Separate `-background.jpg` copies have
-a **3-pixel Gaussian blur**, wrapping horizontally at the panorama seam.
+Each knot scene randomly selects one of two locally bundled, **people-free**
+panoramas, with equal probability (50% each):
+
+- **Studio:** [Studio Small 09](https://polyhaven.com/a/studio_small_09), Poly Haven,
+  [CC0](https://polyhaven.com/license).
+- **Space:** [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/), NASA's Scientific
+  Visualization Studio / Ernie Wright, [public domain](https://svs.gsfc.nasa.gov/help/).
+  `deep-space.jpg` uses the 4K galactic-coordinate EXR: linear-light downsampling,
+  +3 EV exposure, Reinhard tone mapping, then sRGB encoding. The Milky Way crosses
+  the horizon; the background blur runs in linear light to retain star brightness.
+
+Deep ocean is excluded from selection and preloading; its existing JPEG URLs
+remain available. Retained asset attribution: [Ocean HDRI/skybox](https://opengameart.org/content/ocean-hdriskybox),
+credited as sirsnowy7 (genderfreak/ursacascadia), listed as CC0. Its underlying
+[photo by Ali Abdul Rahman](https://unsplash.com/photos/Xva-TYqwHhA) uses the
+[Unsplash license](https://unsplash.com/license). `deep-ocean.jpg` grades the full
+underwater panorama to deep blue with a navy lower hemisphere and pale cyan
+upper caustics.
+
+Venice Sunset is excluded from selection and preloading because it contains people.
+Its existing JPEG URLs remain available, but the cube never loads them. Keep future
+environment choices free of people throughout the complete panorama, not just its
+initial view.
+
+All active JPEGs are **2048×1024** in `images/environments/`. Separate
+`-background.jpg` copies have a **3-pixel Gaussian blur**, wrapping horizontally
+at the panorama seam.
 A camera-centered sphere with radius **4× scene size** displays a wide panorama
 under the orthographic camera. It follows **80% of each camera rotation**, leaving only 20% of the
 background sweep during orbiting, continuously across full revolutions.
@@ -467,13 +562,13 @@ There is no dither, glow, or transparency blend in the local cutout. This change
 fragment visibility, not mesh geometry. Hover clips the full local openings to
 the screen-space circle; the animated click radius applies outside it as well.
 
-Clicking or tapping a knot still opens **all its balls** over **0.8 seconds**.
+Clicking or tapping a knot toggles **all its balls** open over **0.8 seconds**.
+They stay open indefinitely until another click or tap toggles them closed over
+**1.4 seconds**, except for opening pixels still within mouse-hover range.
+Toggling during either animation reverses smoothly from the current opening size.
 The remaining shell stays fully opaque metal: color, metalness, roughness, and
 reflections do not change during the reveal. There is no glass or transmission.
-After **three seconds without another click**, the local ball cutouts close over
-**1.4 seconds**, except for opening pixels still within hover range. Further clicks reset
-that inactivity deadline, including smoothly reversing a closure already in
-progress. Leaving the cube does not cancel this mobile-friendly click override.
+Leaving the cube does not cancel the toggle; replacing that scene resets it.
 
 Inside each tube, **`Math.abs(p - q) + 2`** smooth metallic balls continuously
 follow the exact `TorusKnotGeometry` centerline. The original **four-second**
@@ -488,16 +583,213 @@ Clicks do not reset their motion. Geometry and environment textures are shared;
 scene replacement disposes the knot, every ball, and backdrop materials.
 Dragging more than five CSS pixels remains an orbit gesture.
 
+### Cornell candidate experiment
+
+[`cornell-comparison.html`](cornell-comparison.html) is the tabbed experiment report:
+original room plus four Stanford-inspired reconstructions, each with offline
+Blender front/inspection renders, a live portal, asset links and limitations.
+The original model and radiance estimates are unchanged; its representative-path
+selection uses the same brightness-dependent count as the candidates. References are Henrik Wann Jensen's
+[Cornell images](https://graphics.stanford.edu/~henrik/images/cbox.html), not
+downloadable source geometry; reconstructed dimensions/materials are estimates.
+
+`js/scenes/CornellVariants.js` registers five complete packages:
+
+|Variant|Contents|
+|---|---|
+|`cornell-box`|Original red/green room and two blocks|
+|`cornell-box-2`|Image 3: floating glass sphere and tall box|
+|`cornell-box-3`|Image 2: red/blue room, yellow cube and tall neutral box|
+|`cornell-box-4`|Image 1: glossy floor, neutral cube and blue sphere|
+|`cornell-box-5`|Image 4: rear mirror sphere and forward glass sphere|
+
+A Cornell pool chooses **one variant once**, before its assets preload. Every
+face and spare in that stage visit uses the same model/data/environment package.
+No per-face randomization or loading of all candidates is allowed. After knots
+and colorful geometry, successive Cornell visits loop through **1 → 2 → 3 → 4 → 5**,
+starting with box 1 on each page load. URL-pinned previews do not advance this cycle.
+`getActInfo().variant` and `nextAct.variant` expose the reserved choices. Reveal thresholds, cooldowns and hidden-face
+replacement rules are unchanged. Independent face instances borrow shared cached
+assets but retain their own interaction overlays.
+
+`?scene=cornell_box` still previews the original. Append
+`&variant=cornell-box-2` (through `-5`) for a candidate; an unknown explicit
+variant rejects rather than silently showing a different scene. The inspector
+supports `scripts/generate-cornell-light-paths.html?variant=cornell-box-2`.
+Model, dataset and environment loading finish before scene readiness; caches and
+in-flight requests are keyed by variant, with failed packages cleared for retry.
+
+Rebuild each candidate from its checked-in specification:
+
+```sh
+"/Applications/Blender.app/Contents/MacOS/Blender" --background --threads 4 \
+  --python scripts/build-cornell-candidate.py -- \
+  --spec scripts/cornell-candidates/cornell-box-2.json --samples 1024
+"/Applications/Blender.app/Contents/MacOS/Blender" --background --threads 4 \
+  --python scripts/trace-cornell-candidate.py -- \
+  --source "$HOME/Downloads/cornell-candidates/cornell-box-2.blend" \
+  --output js/data/cornell-box-2-paths.json --samples 512 --receivers 500 --max-bounces 8
+```
+
+Repeat with IDs 3–5. Sources default to `~/Downloads/cornell-candidates/`:
+`ID.blend` retains editable physical materials and a packed HDR comparison atlas;
+`ID-thickness-preview.blend` contains the exported inspection materials and shell.
+Front/angled PNGs and the linear EXR atlas stay alongside those sources.
+The builder publishes GLBs, room environments and report JPEGs under
+`images/cornell/`; sampled datasets live under `js/data/`. `--export-only` reuses
+the physical source/atlas for environment and GLB regeneration. Source changes
+require a full build and retrace, not export-only.
+
+The builder defaults to **1,024 Cycles samples** for the diffuse bake, physical
+front/inspection renders and HDR reflection probe (formerly 128, or 256 for
+the floating-glass candidate, now box 2). Adaptive sampling is disabled so this is an actual sample count,
+not merely a maximum; reference-render denoising remains enabled. This does not
+change atlas dimensions, materials or transport-estimator sample counts.
+`metadata.sourceCyclesSamples` reports the source's bake setting separately
+from the saved path samples.
+
+Physical candidates start with **all 172 shell/frame triangles from box 1's GLB**,
+translated without changing the cubic shape, wall planes or visible diagonal
+miters. Runtime exports refine only hidden frame returns as described below.
+Colors adapt to each candidate. The shells remain cubic (11 units per axis),
+with 0.5-unit nominal wall thickness, 89.5%-opaque outside walls/bottom and
+65%-opaque top. Interior objects meet the reused sloping floor; the original
+exporter and GLB are not altered. The physical source records the template hash.
+The exported white ceiling light is double-sided, matching the baseline: it
+remains white from inside and shows through the translucent roof from above.
+This export-only setting changes neither the physical bake nor sampled transport.
+Blender camera rays see through exterior wall backfaces for inspection, but
+transport uses opaque inward-facing walls. Export records an identity
+`traceSourceToModelScale`; browser placement remains uniform. Importing box 1
+also imports its scene extras, so `room_template` explicitly restores identity
+after import. Reusing the original trace-only affine correction displaced
+candidate receivers beneath the sphere surface and made picking reject them.
+
+The fixed-orbit orthographic camera uses **near 1, far 50**, not far 1000.
+Actual portal targets use 24-bit depth: the shorter range improves linear depth
+steps from about `0.0000595` to `0.00000292` world units. This precision improvement
+alone did **not** resolve the zero-clearance front-return overlaps. The 50-unit
+range covers the fixed orbit and the knot's 20-unit camera-centered panorama
+sphere; revisit it if scene size or camera distance becomes configurable.
+
+`scripts/cornell_frame_geometry.py` repairs the export's hidden front returns.
+The inherited returns overlap finite room-wall triangles and taper from a
+`0.002`-unit recessed center to zero clearance over a broad surface. Instead of
+moving the floor, shrinking the cube, changing draw order or applying polygon
+offset, export recesses the covered patches another **0.002 source units** into
+the beam and retracts their depth endpoints. Thin connecting faces retain the
+original visible perimeter and keep the frame closed. Normal-only displacement
+is insufficient: it can overlap the front/rear fascia.
+
+The current repair moves 12 shared vertices across 15 covered triangles and adds
+18 connecting triangles: the frame has **170 triangles**, while all 20 shell
+triangles remain unchanged. Covered return patches stay at least **0.001974
+source units behind** the actual finite walls. Closure, winding, nondegeneracy,
+stationary perimeter, exact outer bounds and clearance are checked before mesh
+replacement. Source-space geometry, physical bake, trace data and box 1's assets
+remain unchanged; only the GLB and `-thickness-preview.blend` use the repair.
+
+Diffuse illumination is baked into a float linear EXR before applying AgX to
+the exported atlas, matching the physical preview's display transform without
+clipping the transport comparison data. The browser retains `NoToneMapping`.
+`pack_linear_atlas` copies the sampled buffer into an explicitly linear float
+image, writes a 32-bit EXR with `save_render`, then reloads and packs that file.
+It asserts exact pixel preservation. Directly packing a generated bake produced
+an sRGB-tagged float image, while `image.save()` wrote different EXR channel
+values; merely relabeling that packed image changed radiance. Preserve values,
+not just the colorspace label.
+
+The translucent **left, right and back exteriors carry their matching interior
+baked lighting**, including object shadows. `exterior_wall_lighting` projects
+through wall thickness in world-space wall coordinates. It extends the nearest
+interior-edge lighting over the outer overhang instead of stretching the inner
+image to the larger outer bounds, which would displace shadows.
+Three 512-pixel tiles with four-pixel gutters share one 1024×1024 display atlas
+and one unlit material at **89.5% opacity**. Save this already AgX-transformed
+image directly, without applying another display transform. The glTF unlit
+texture hookup includes image alpha multiplied by material opacity; omitting the
+alpha texture hookup makes Blender's exporter silently omit the color texture.
+The bottom stays neutral and the roof stays 65% opaque with its double-sided
+light. This is the baseline-style inspection effect, not recomputed transport
+through physically translucent walls.
+
+The frame and flat exterior roof/bottom use emission-only source materials. Their
+exported color factors also pass through the source's AgX view/look/
+exposure, via a temporary 16-bit display PNG read back as scene-linear values.
+Otherwise the atlas is display-transformed but adjacent supports bypass AgX,
+making them too bright and saturated in the browser. The conversion changes
+neither geometry, alpha, physical-source lighting nor sampled transport.
+The frame remains an intentionally flat inspection surface, not newly lit geometry.
+Export converts emission-only carriers (frame, exteriors, baked diffuse surfaces
+and ceiling emitter) to explicit **`KHR_materials_unlit`**, using color/texture
+directly into Surface and a transparent mix where needed. Emission shaders alone
+exported as black-base PBR carriers; their grazing response and exterior Fresnel
+added unwanted HDR lighting as the camera moved. Corrected carriers are invariant
+to environment intensity. Preserve alpha modes and maps; glossy floor, mirror and
+glass retain their physical shaders. This conversion happens after the physical
+source and bake are saved, so it does not change offline transport.
+Live PBR reflections retain raw HDR radiance; this mixed display-baked/PBR renderer
+is still an approximation of the fully AgX-transformed physical render.
+
+Mirror/glass/blue-sphere materials stay view-dependent; glass exports transmission
+and volume thickness. A room-centered **linear HDR EXR** environment excludes
+interior objects to avoid self-reflections. The panorama camera faces Blender +X,
+aligning Three.js's equirectangular axes: red/left at −X, right wall at +X,
+back wall at −Z and black opening at +Z. Preserve emitter radiance above one
+before dielectric Fresnel; the former display-range JPEG clipped away strong
+glass highlights. It does **not** reproduce parallax-correct or mutual-object
+reflections. Baked caustics do not update with view; real-time transmission is not
+the offline Cycles solution. The reference glossy floor uses Ward anisotropy;
+candidate 4 uses isotropic GGX.
+
+`trace-cornell-candidate.py` creates **500 area-weighted diffuse receivers plus
+15 targeted receivers** on each candidate's actual tagged mesh; it never reuses
+the original room's points. Base points use **512 independent samples** each;
+targeted points use **2,048**, totaling **286,720 transport samples** per candidate.
+Targets use actual packed float-bake values: bright peaks and local lighting
+boundaries, plus a regional floor maximum under glass and nearby core/surround
+points. Boxes 4 and 5 include ten and eight caustic-region targets, respectively.
+These are measured lightmap features, not randomly placed points with new labels.
+
+Boxes 2 and 5 also include five visible points on the glossy or mirror sphere.
+Their first scattering direction comes from the saved **Front reference camera**,
+recorded in `referenceView`; later events use normal transport continuation.
+The panel labels these “Reference-view reflection.” Orbiting does not recompute
+their radiance or paths. Tracing uses evaluated triangle geometric normals,
+whereas rendering smooths the sphere normals, so reflection directions can
+differ slightly. Glass itself is not a receiver surface. Missing sphere bake
+swatches remain unavailable, not copies of the estimate.
+
+Version-2 transport uses diffuse next-event estimation, ideal mirror reflection,
+Fresnel dielectric reflection/refraction and total internal reflection. Emitter
+hits after specular events contribute without double-counting diffuse NEE.
+Glossy transport is explicitly approximated by 96% Lambertian plus 4% ideal
+mirror, not the physical rough GGX render. Eight intermediate bounces truncate
+transport; caustics can have high variance even with extra targeted samples.
+These are independent sampled paths, **not Cycles internals**.
+Packed linear bake samples provide the comparison swatch through the same
+Reinhard/sRGB mapping used for estimates; physical report images use AgX instead.
+Absent bake samples display “unavailable,” never a copied estimate.
+
 ### Cornell light paths
 
 Hover the **open front (+Z) portal only** to select the nearest **visible receiver**
 in screen space. Candidates must project inside the viewport and portal, face the
 camera, and have no nearer room or block triangle blocking them. Looking through
 the translucent exterior does not enable side/back picking. The endpoint marker
-and up to three colored representative paths share this selection. Visible path
+and one to four colored representative paths share this selection. Visible path
 sections are solid; occluded sections are dashed with complementary depth tests.
 Both passes remain clipped to the portal. Leaving clears the overlay; touch
 selection follows the persistent-tap behavior described above.
+
+Selecting a receiver displays its complete representative paths, marker and
+annotation immediately. There is no tracing animation or click/tap replay.
+Solid and occluded dashed passes share reusable geometry, preserving depth
+clipping and dash spacing. Lines and the endpoint marker render in the transparent
+queue **after transmission**, with line depth writes disabled. Glass writes its
+surface depth first, so paths behind or inside it receive the dashed pass.
+Opaque-queue lines rendered before the glass were overwritten even with a high
+`renderOrder`; ordering must cross the transmission pass, not just opaque meshes.
 
 One compact black panel sits **right of the cube** in `#cube-stage` on desktop.
 The panel is vertically centered beside the canvas, shifted 12 CSS pixels toward
@@ -516,20 +808,22 @@ There are no bottom explanatory notes or horizontal dividers.
 The full data inspector provides sample-count weighting and surface routes.
 The baked swatch is comparison data, not the traced estimate.
 
-On touch devices, the panel appears **below the cube and above the name/title**,
-with viewport-scaled text and unwrapped statistic rows. It may extend the page
-vertically; it never overlays the scene or title. Desktop retains its right-side
-column. The cube stays centered in its existing column on both layouts.
-Panel visibility, data updates, and height must not change the canvas position or
-dimensions. Page centering excludes the panel's added height; a resize observer
-updates the footer without recentering the cube. The hidden panel retains its space
-after first selection. Mouse clearing and persistent touch selection retain their
-existing behavior.
+On touch devices, the panel appears **above the cube**, centered in the existing
+blank area, with viewport-scaled text and unwrapped statistic rows. Absolute
+positioning keeps it out of page layout: creation, selection changes and hiding
+cannot move the canvas or title. It ends 8 CSS pixels above the canvas, with
+height limited to the available headroom and an 8-pixel top clearance. On short
+screens its contents scroll rather than overlapping the cube or pushing it down.
+Desktop retains its right-side column. Both layouts keep the cube centered.
+Page centering ignores desktop panel overflow; a resize observer updates layout
+and footer clearance. Touch selection stays pinned to the receiver while the
+camera moves, not to the last screen coordinate.
 
 `js/data/cornell-light-paths.json` is a **version-2 dataset with 500 preserved
 receivers**, not 500 individual paths. The current dataset uses **1,024 independent
 samples per receiver**, a **five-intermediate-bounce cap** (excluding the receiver),
-**512,000 samples**, **3,392,835 traced rays**, and **1,489 representative paths**.
+**512,000 samples**, **3,392,835 traced rays**, and **1,207 representative trajectories**
+(including three actual zero-energy continuations).
 Loading or hovering never generates transport samples. Regenerate offline from
 the repository root with the original downloaded source, not the thick-wall
 visualization preview:
@@ -569,19 +863,36 @@ then sRGB transfer and 8-bit rounding everywhere, with no per-point normalizatio
 Original `bakedRgb` strings are preserved only for comparison, never used as
 reflectance or traced output.
 
-At most three successful connections illustrate each receiver: strongest direct,
-red-wall indirect, green-wall indirect, then other indirect if space remains.
+One to four distinct sampled trajectories illustrate each receiver. Both tracers
+use `scripts/cornell_path_selection.py`: compute traced linear luminance
+`L = 0.2126 R + 0.7152 G + 0.0722 B`, then request
+`1 + min(3, floor(3 * sqrt(L / P90)))`, where `P90` is the scene's nearest-rank
+90th percentile of positive luminance. Dark receivers request fewer examples;
+bright receivers request more. Counts are capped by available distinct actual
+connections, not padded with copied rays. Keep strong examples from different
+transport categories before filling remaining slots by contribution.
+
+A receiver with zero estimated energy shows one **actual sampled zero-energy
+trajectory**, labeled “Unlit ray,” with its termination reason. It runs from
+the sampled terminal point to the receiver, not from an invented emitter hit.
+An escaping ray has a finite display extent along its actual sampled direction;
+that endpoint is not a surface hit. Continuation emitter hits excluded by the
+next-event estimator remain explicitly zero-energy, not extra light contributions.
+
 These are selection-biased examples, **not** the full estimator or a sum that
-reconstructs it. A path's `linearRgb` is one connection estimate; `weightedRgb`
-divides it by the receiver's sample count. Points/routes run emitter-to-receiver;
-scattering albedos and continuation cosines/PDFs run receiver-to-emitter.
+reconstructs it. A successful path's `linearRgb` is one connection estimate;
+`weightedRgb` divides it by the receiver's actual sample count. Successful
+points/routes run emitter-to-receiver; scattering albedos and continuation
+cosines/PDFs run receiver-to-emitter. Changing display counts changes neither
+radiance estimates nor sample/ray counts.
 
 Model and hydrated data share cached/in-flight loading across scenes. Each scene
-borrows those assets and owns three reusable wide-line slots plus its marker.
+borrows those assets and owns four reusable wide-line slots plus its marker.
 Each slot's solid/dashed passes share one geometry; buffers are sized from the
 dataset's bounce cap and actual path lengths, then updated only on selection
-changes. Disposal releases owned overlays, not shared model/textures/data, and a
-retired scene cannot attach an asynchronously loaded model.
+changes. Disposal releases owned overlays and the package lease. Shared
+model/textures/data survive until their final owner releases them; a retired scene
+cannot attach an asynchronously loaded model or retain its old asset references.
 
 The approved thick-wall visualization source is an external Downloads artifact,
 `/Users/bryceevans/Downloads/cornell-thickness-preview/cornell-thickness-translucent.blend`; it is distinct
@@ -675,6 +986,14 @@ out-of-frustum and explicitly hidden portals, accounting for world transforms,
 camera layers and material sidedness. Visibility is conservative, not an
 occlusion query.
 
+The outer canvas uses native antialiasing. Portal render targets independently
+enable **4× MSAA**, capped by `renderer.capabilities.maxSamples`; canvas antialiasing
+alone cannot smooth geometry inside a portal texture. `PortalMaterial` defaults
+`antialias` to true and honors an explicit false. Both texture filters are linear
+to avoid nearest-neighbor stair steps when magnified. Keep this configuration
+before target allocation and warm rendering; target sample counts remain part of
+the shared-render compatibility check.
+
 Visible portals sharing the **same scene and camera objects** and compatible
 targets reuse one rendered texture for that pass. The Cornell preview therefore
 uses one room render plus one cube composite, even with three faces visible.
@@ -748,6 +1067,14 @@ would return to the resume rather than the website root. Keep the upstream
 `<span>Home</span>` markup for its animated harpoon underline. The Home link returns
 to this site's root on both localhost and production, without relying on browser
 history or a referrer. Upstream styles hide it in print.
+
+Local serving reads the current `resume/` working tree; it never fetches upstream
+updates. To refresh it, fetch `origin` inside the submodule and merge `origin/main`
+into `website-deployment`, preserving the navigation overrides above. Publish
+that branch before committing the updated parent submodule pointer.
+The resume supports `/resume/?gpa=true&contact=false` to show GPAs and replace
+phone/email controls with LinkedIn. Without those parameters, GPAs stay hidden
+and normal contact controls remain visible.
 
 ### Clean URL fallback
 

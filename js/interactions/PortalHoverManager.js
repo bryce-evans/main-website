@@ -64,6 +64,7 @@ class PortalHoverManager {
         this.clearHover();
         return;
       }
+      this.touchSelection = false;
       this.pick();
       const isTouch = event.pointerType === 'touch';
       if (this.hoveredObject) {
@@ -99,7 +100,8 @@ class PortalHoverManager {
     window.addEventListener('pointerdown', (event) => {
       // A second finger invalidates the entire tap, even without movement.
       if (!event.isPrimary) this.press = null;
-      if (event.pointerType === 'touch' || this.touchSelection) this.clearHover();
+      if ((event.pointerType === 'touch' && !this.touchSelection) ||
+        (event.pointerType !== 'touch' && this.touchSelection)) this.clearHover();
       updateProximity(event);
     });
     const clearPageHover = () => {
@@ -119,7 +121,7 @@ class PortalHoverManager {
   cancelPointerGesture() {
     this.press = null;
     this.proximityPointerActive = false;
-    this.clearHover();
+    if (!this.touchSelection) this.clearHover();
   }
 
   onMouseMove(event) {
@@ -162,7 +164,14 @@ class PortalHoverManager {
   }
 
   update() {
-    this.pick();
+    if (this.touchSelection) {
+      // Keep the receiver, not the old screen coordinate, while momentum rotates
+      // its scene. Retiring that scene still releases the selection.
+      if (this.hoveredScene?.disposed) this.clearHover();
+      else this.updateSceneHover(this.hoveredScene);
+    } else {
+      this.pick();
+    }
     this.updateJiggleAnimations();
   }
 
@@ -275,7 +284,8 @@ class PortalHoverManager {
       this.hoveredScene.clearPointerHover();
     }
     this.hoveredScene = nextScene;
-    const point = nextScene?.updatePointerHover(this.mousePosition, this.camera, this.hoveredPortal);
+    const point = this.touchSelection ? this.annotationSample :
+      nextScene?.updatePointerHover(this.mousePosition, this.camera, this.hoveredPortal);
     if (!point) {
       if (this.annotation) this.annotation.hidden = true;
       this.annotationSample = null;
@@ -286,8 +296,11 @@ class PortalHoverManager {
     this.annotation.hidden = false;
     if (point !== this.annotationSample) {
       this.annotationHeading.textContent = `Point ${point.id}`;
-      this.bakedRgb.textContent = point.bakedRgb;
-      this.bakedSwatch.style.backgroundColor = point.bakedRgb;
+      this.bakedRgb.textContent = point.bakedRgb ?? 'Baked comparison unavailable';
+      this.bakedSwatch.hidden = point.bakedRgb == null;
+      this.bakedSwatch.style.backgroundColor = point.bakedRgb ?? '';
+      this.referenceViewLabel.hidden = !point.referenceView;
+      this.referenceViewLabel.title = point.referenceView?.description ?? '';
       this.sampleCount.textContent = point.samples.toLocaleString();
       this.rayCount.textContent = point.tracedRays.toLocaleString();
       this.estimateValues[0].textContent = `(${formatLinearRgb(point.linearRgb)})`;
@@ -299,9 +312,12 @@ class PortalHoverManager {
         row.element.hidden = !path;
         if (!path) continue;
         row.sample.textContent = `#${path.sample}`;
-        row.bounces.textContent = `(${path.bounces} ${path.bounces === 1 ? 'bounce' : 'bounces'})`;
+        row.bounces.textContent = path.kind === 'unlit' ? 'Unlit ray' :
+          `(${path.bounces} ${path.bounces === 1 ? 'bounce' : 'bounces'})`;
         row.rgb.textContent = `(${formatLinearRgb(path.linearRgb)})`;
-        row.element.title = `One sampled connection before division by ${point.samples}. Contribution to the mean: (${formatLinearRgb(path.weightedRgb)}). Route: ${path.surfaces.join(' → ')}`;
+        row.element.title = path.kind === 'unlit' ?
+          `No-energy sampled continuation; termination: ${path.termination}. Geometry runs from the termination to the receiver, not from an emitter. Route: ${path.surfaces.join(' → ')}` :
+          `One sampled connection before division by ${point.samples}. Contribution to the mean: (${formatLinearRgb(path.weightedRgb)}). Route: ${path.surfaces.join(' → ')}`;
       }
       this.emptyPaths.hidden = point.paths.length !== 0;
       this.annotationSample = point;
@@ -326,6 +342,7 @@ class PortalHoverManager {
           <div>
             <div class="cornell-path-heading cornell-point-id"></div>
             <div class="cornell-baked-rgb"></div>
+            <div class="cornell-reference-view" hidden>Reference-view reflection</div>
           </div>
         </div>
         <dl class="cornell-stat-table cornell-paired-stats">
@@ -344,13 +361,14 @@ class PortalHoverManager {
     this.annotationHeading = this.annotation.querySelector('.cornell-point-id');
     this.bakedRgb = this.annotation.querySelector('.cornell-baked-rgb');
     this.bakedSwatch = this.annotation.querySelector('.cornell-baked-swatch');
+    this.referenceViewLabel = this.annotation.querySelector('.cornell-reference-view');
     this.sampleCount = this.annotation.querySelector('.cornell-sample-count');
     this.rayCount = this.annotation.querySelector('.cornell-ray-count');
     this.estimateValues = this.annotation.querySelectorAll('.cornell-estimate-table dd');
     this.emptyPaths = this.annotation.querySelector('.cornell-empty-paths');
     const list = this.annotation.querySelector('.cornell-path-list');
     this.pathRows = [];
-    for (let index = 0; index < 3; index++) {
+    for (let index = 0; index < 4; index++) {
       const element = document.createElement('div');
       element.className = `cornell-contribution cornell-contribution-${index + 1}`;
       element.innerHTML = '<span class="cornell-path-swatch"></span><div><div class="cornell-contribution-heading"><span class="cornell-path-heading cornell-contribution-sample"></span><span class="cornell-contribution-bounces"></span></div><dl class="cornell-stat-table"><dt>RGB</dt><dd class="cornell-contribution-rgb"></dd></dl></div>';

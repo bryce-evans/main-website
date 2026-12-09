@@ -71,6 +71,10 @@
       margin-right: 0.5rem;
     }
 
+    .swatch[hidden] {
+      display: none;
+    }
+
     #status {
       padding: 0.75rem;
       background: #202733;
@@ -87,31 +91,48 @@
   <h1>Cornell Monte Carlo data inspector</h1>
   <p>This URL now inspects the offline Blender dataset. It no longer generates illustrative browser paths.
     The website loads the saved data; no ray tracing runs on hover.</p>
-  <p><strong>Reconstructed materials, not recovered originals:</strong> the downloaded Blender scene uses a baked image connected to an Emission shader.
-    The tracer preserves its geometry and all 500 receiver positions and baked colors, but declares new matte white/red/green reflectances and a downward-facing ceiling area emitter.
-    This is Blender API BVH ray tracing, not extraction of Cycles internal samples. No GLB export or texture baking is performed.</p>
+  <label>Scene variant <select id="variant"></select></label>
+  <p><a id="preview" href="../?scene=cornell_box">Open this scene in the cube</a></p>
+  <section id="original-provenance">
+    <p><strong>Reconstructed materials, not recovered originals:</strong> the downloaded Blender scene uses a baked image connected to an Emission shader.
+      The tracer preserves its geometry and all 500 receiver positions and baked colors, but declares new matte white/red/green reflectances and a downward-facing ceiling area emitter.
+      This is Blender API BVH ray tracing, not extraction of Cycles internal samples. No GLB export or texture baking is performed.</p>
 
-  <h2>Regenerate with Blender</h2>
-  <p>From the repository root, use your original downloaded <code>cornell-box.blend</code> as the source.
-    Replace the executable and source paths for your machine:</p>
-  <pre><code>"/Applications/Blender.app/Contents/MacOS/Blender" --background \
+    <h2>Regenerate with Blender</h2>
+    <p>From the repository root, use your original downloaded <code>cornell-box.blend</code> as the source.
+      Replace the executable and source paths for your machine:</p>
+    <pre><code>"/Applications/Blender.app/Contents/MacOS/Blender" --background \
   --python scripts/trace-cornell-light-paths.py -- \
   --source "/path/to/cornell-box.blend" \
   --samples 1024 --max-bounces 5 --seed 7319</code></pre>
-  <p>The default input and output are <code>js/data/cornell-light-paths.json</code>.
-    Reruns reuse its preserved endpoints and baked RGB strings, including when it is already version 2.
-    Optional <code>--input</code>, <code>--output</code> and <code>--radiance R G B</code> arguments are available.
-    At least 512 independent samples per point are required. Given the same source, Blender version and arguments, output is deterministic.</p>
+    <p>The default input and output are <code>js/data/cornell-light-paths.json</code>.
+      Reruns reuse its preserved endpoints and baked RGB strings, including when it is already version 2.
+      Optional <code>--input</code>, <code>--output</code> and <code>--radiance R G B</code> arguments are available.
+      At least 512 independent samples per point are required. Given the same source, Blender version and arguments, output is deterministic.</p>
+  </section>
+  <section id="candidate-provenance" hidden>
+    <p>These Cornell candidates reconstruct the reference scenes with declared physical materials.
+      Geometry, diffuse receivers, fixed-reference reflective receivers and mirror/glass continuations are traced offline using Blender BVH ray intersections.
+      They are not recovered original geometry or Cycles internal sample records. Consult the selected dataset's
+      full metadata below for material assumptions, bake provenance and estimator limitations.</p>
+    <h2>Regenerate with Blender</h2>
+    <pre><code id="candidate-command"></code></pre>
+    <p>Use the matching physical source saved by <code>scripts/build-cornell-candidate.py</code>.
+      Its Cycles bake sample count is separate from transport samples: 500 base receivers use 512 each,
+      and 15 targeted receivers use 2,048 each. Mirror/glossy receiver paths use the saved reference camera,
+      not the current orbit view. A missing baked comparison is explicitly unavailable, never substituted with the traced estimate.</p>
+  </section>
 
   <h2>Inspect generated data</h2>
   <p id="status" role="status">Loading saved dataset…</p>
-  <p><a href="../js/data/cornell-light-paths.json" download="cornell-light-paths.json">Download dataset JSON</a></p>
+  <p><a id="download" href="../js/data/cornell-light-paths.json" download="cornell-light-paths.json">Download dataset JSON</a></p>
   <section id="inspector" hidden>
     <label>Point ID <input id="point-id" type="number" min="0" max="499" step="1" value="0"></label>
     <h3 id="point-title"></h3>
-    <p><span id="baked" class="swatch"></span>Baked comparison
+    <p><span id="baked" class="swatch"></span><span id="baked-label">Baked comparison</span>
       &nbsp; <span id="traced" class="swatch"></span>Traced display (Reinhard → sRGB)</p>
     <p id="point-summary"></p>
+    <p id="reference-view" hidden></p>
     <div class="scroll">
       <table>
         <thead>
@@ -125,9 +146,10 @@
         <tbody id="radiance"></tbody>
       </table>
     </div>
-    <h3>Actually sampled representative connections</h3>
+    <h3>Actually sampled representative paths</h3>
     <p>These are selected examples, not an exhaustive decomposition. Their weighted contributions must not be summed to infer the full estimate.
-      Sample IDs are 1-based; bounce counts exclude the selected receiver.</p>
+      Sample IDs are 1-based; bounce counts exclude the selected receiver.
+      Unlit rays carry no energy and run from their sampled termination to the receiver, not from an emitter.</p>
     <div class="scroll">
       <table>
         <thead>
@@ -137,6 +159,7 @@
             <th>Sample</th>
             <th>Connection RGB</th>
             <th>RGB ÷ samples</th>
+            <th>Termination</th>
           </tr>
         </thead>
         <tbody id="paths"></tbody>
@@ -159,13 +182,16 @@
   × cos(surface) × cos(emitter) / (distance² × areaPDF)</code></pre>
   <p>Cosine-weighted continuation has PDF <code>cos(θ)/π</code>, so the Lambertian throughput multiplier
     <code>f × cos(θ) / PDF</code> reduces to the surface albedo. Rays escaping the open front return zero.
-    Continuation hits on the emitter do not add emission again: next-event estimation already accounts for that integral.
+    Continuation hits on the emitter do not add emission again after diffuse sampling: next-event estimation already accounts for that integral.
+    Candidate mirror/glass chains can reach the emitter without a competing diffuse connection and retain that contribution.
   </p>
   <p>Each sample sums all its direct and indirect connections. Standard error is computed across those complete independent sample totals,
     including zeros, rather than treating correlated bounces as independent observations. Finite-bounce truncation introduces bias that the reported standard error does not cover.
     Stored RGB is linear scene-relative radiance, not measured watts. Display uses one fixed Reinhard-then-sRGB transform.</p>
 
   <script type="module">
+    import { CORNELL_VARIANTS, getCornellVariant } from '../js/scenes/CornellVariants.js';
+
     const status = document.getElementById('status');
     const format = value => value.toPrecision(5);
     const vector = values => values.map(format).join(', ');
@@ -180,28 +206,74 @@
       body.append(tr);
     }
     try {
-      const response = await fetch('../js/data/cornell-light-paths.json');
+      const params = new URLSearchParams(window.location.search);
+      const variant = getCornellVariant(params.get('variant') ?? undefined);
+      const selector = document.getElementById('variant');
+      for (const candidate of CORNELL_VARIANTS) {
+        const option = document.createElement('option');
+        option.value = candidate.id;
+        option.textContent = `${candidate.id}: ${candidate.title}`;
+        selector.append(option);
+      }
+      selector.value = variant.id;
+      selector.addEventListener('change', () => {
+        params.set('variant', selector.value);
+        window.location.search = params.toString();
+      });
+      document.getElementById('preview').href = `../?scene=cornell_box&variant=${variant.id}`;
+      const download = document.getElementById('download');
+      download.href = variant.dataUrl;
+      download.download = variant.dataUrl.split('/').pop();
+      const original = variant.id === 'cornell-box';
+      document.getElementById('original-provenance').hidden = !original;
+      document.getElementById('candidate-provenance').hidden = original;
+      document.getElementById('candidate-command').textContent =
+        `\"/Applications/Blender.app/Contents/MacOS/Blender\" --background \\\n` +
+        `  --python scripts/trace-cornell-candidate.py -- \\\n` +
+        `  --source \"/path/to/${variant.id}.blend\" \\\n` +
+        `  --output js/data/${variant.id}-paths.json \\\n` +
+        `  --samples 512 --receivers 500 --max-bounces 8 --seed 7319`;
+      const response = await fetch(variant.dataUrl);
       if (!response.ok) throw new Error(`Dataset request failed: HTTP ${response.status}`);
       const data = await response.json();
-      if (data.version !== 2 || data.points.length !== 500) throw new Error('Expected version 2 with exactly 500 points. Run the Blender generator above.');
+      if (data.version !== 2 || !Array.isArray(data.points) || !data.points.length) throw new Error('Expected version 2 with sampled points. Run the Blender generator above.');
       const metadata = data.metadata;
-      status.textContent = `${data.points.length} receivers · ${metadata.samplesPerPoint.toLocaleString()} samples each · ` +
+      const sampleCounts = data.points.map(point => point.samples);
+      const minSamples = Math.min(...sampleCounts);
+      const maxSamples = Math.max(...sampleCounts);
+      const sampleSummary = minSamples === maxSamples ? `${minSamples.toLocaleString()} samples each` :
+        `${minSamples.toLocaleString()}–${maxSamples.toLocaleString()} samples per receiver`;
+      status.textContent = `${variant.title} · ${data.points.length} receivers · ${sampleSummary} · ` +
         `${data.points.reduce((sum, point) => sum + point.tracedRays, 0).toLocaleString()} actual traced rays · ` +
         `${metadata.maxBounces} maximum indirect bounces · Blender ${metadata.blenderVersion}`;
       document.getElementById('metadata').textContent = JSON.stringify(metadata, null, 2);
       document.getElementById('inspector').hidden = false;
       const input = document.getElementById('point-id');
+      input.max = data.points.length - 1;
 
       function inspect() {
         if (!input.validity.valid || input.value === '') return;
         const point = data.points[Number(input.value)];
         if (!point) return;
         document.getElementById('point-title').textContent = `Point ${point.id}: ${point.surface}`;
-        document.getElementById('baked').style.backgroundColor = point.bakedRgb;
+        document.getElementById('baked').hidden = point.bakedRgb == null;
+        document.getElementById('baked').style.backgroundColor = point.bakedRgb ?? '';
+        document.getElementById('baked-label').textContent = point.bakedRgb == null ?
+          'Baked comparison unavailable' : `Baked comparison: ${point.bakedRgb}`;
         document.getElementById('traced').style.backgroundColor = point.displayRgb;
         document.getElementById('point-summary').textContent = `${point.samples.toLocaleString()} samples; ` +
           `${point.visibleConnections.toLocaleString()} visible connections; ${point.tracedRays.toLocaleString()} rays. ` +
           `Position: [${vector(point.position)}].`;
+        const referenceView = document.getElementById('reference-view');
+        referenceView.hidden = !point.referenceView;
+        if (point.referenceView) {
+          const camera = point.referenceView.cameraPosition;
+          const direction = point.position.map((value, index) => value - camera[index]);
+          const length = Math.hypot(...direction);
+          referenceView.textContent = `Reference-view reflection. ${point.referenceView.description} ` +
+            `Camera: [${vector(camera)}]. Incoming camera-to-receiver direction: ` +
+            `[${vector(direction.map(value => value / length))}]. Fixed reference view, not the current orbit camera.`;
+        }
         const radiance = document.getElementById('radiance');
         radiance.replaceChildren();
         for (const [name, values] of [
@@ -215,9 +287,10 @@
         const paths = document.getElementById('paths');
         paths.replaceChildren();
         for (const path of point.paths) {
-          row(paths, [path.kind, path.bounces, path.sample, vector(path.linearRgb), vector(path.weightedRgb)]);
+          row(paths, [path.kind === 'unlit' ? 'Unlit ray (zero energy)' : path.kind,
+            path.bounces, path.sample, vector(path.linearRgb), vector(path.weightedRgb), path.termination ?? '—']);
         }
-        if (!point.paths.length) row(paths, ['No nonzero sampled connections', '—', '—', '—', '—']);
+        if (!point.paths.length) row(paths, ['No sampled paths', '—', '—', '—', '—', '—']);
         document.getElementById('point-json').textContent = JSON.stringify(point, null, 2);
       }
       input.addEventListener('input', inspect);

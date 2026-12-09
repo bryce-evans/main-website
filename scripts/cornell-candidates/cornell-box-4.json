@@ -1,0 +1,111 @@
+{
+  "id": "cornell-box-4",
+  "title": "Cornell box 4 — glossy floor and blue sphere",
+  "reference": "https://graphics.stanford.edu/~henrik/images/gbox.jpg",
+  "description": "Red/green Cornell room, left neutral cube, right blue polished sphere and glossy floor.",
+  "seed": 7319,
+  "walls": {
+    "left": [
+      0.52,
+      0.19,
+      0.19
+    ],
+    "right": [
+      0.16,
+      0.46,
+      0.16
+    ],
+    "back": [
+      0.66,
+      0.66,
+      0.62
+    ],
+    "floor": [
+      0.6,
+      0.62,
+      0.58
+    ],
+    "ceiling": [
+      0.7,
+      0.7,
+      0.66
+    ]
+  },
+  "floorRoughness": 0.18,
+  "light": {
+    "size": [
+      3.1,
+      2.3
+    ],
+    "center": [
+      0,
+      0.4,
+      9.98
+    ],
+    "radiance": 32
+  },
+  "objects": [
+    {
+      "name": "Left neutral cube",
+      "shape": "box",
+      "location": [
+        -2.35,
+        -0.8,
+        1.8
+      ],
+      "dimensions": [
+        3.6,
+        3.6,
+        3.6
+      ],
+      "rotation": -0.18,
+      "material": {
+        "kind": "diffuse",
+        "color": [
+          0.67,
+          0.68,
+          0.65
+        ],
+        "roughness": 1
+      }
+    },
+    {
+      "name": "Blue glossy sphere",
+      "shape": "sphere",
+      "location": [
+        2.05,
+        1.15,
+        1.6
+      ],
+      "radius": 1.6,
+      "material": {
+        "kind": "glossy",
+        "color": [
+          0.23,
+          0.34,
+          0.65
+        ],
+        "roughness": 0.12,
+        "metallic": 0
+      }
+    }
+  ],
+  "camera": {
+    "location": [
+      0,
+      -16.5,
+      5.15
+    ],
+    "target": [
+      0,
+      0,
+      5
+    ],
+    "lens": 34
+  },
+  "notes": [
+    "Visual reconstruction from Henrik Wann Jensen's glossy Cornell reference, not recovered original geometry/material parameters.",
+    "The reference uses Ward anisotropic reflection; this reconstruction uses isotropic GGX with roughness 0.18 for the floor.",
+    "Physical Cycles reference includes full view-dependent reflections. Runtime uses baked diffuse illumination plus a single room reflection probe; probe parallax, mutual object reflections and live caustics are approximations."
+  ]
+}

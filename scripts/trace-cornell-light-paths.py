@@ -19,6 +19,9 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cornell_path_selection import PathCandidates, select_path_counts
+
 
 MATERIALS = {
     "white": [0.73, 0.73, 0.73],
@@ -142,7 +145,8 @@ def trace_receiver(point_id, position, baked_rgb, tree, face_ids, emitter, args)
     m2 = [0.0] * 3
     direct_sum = [0.0] * 3
     indirect_sum = [0.0] * 3
-    representatives = {}
+    representatives = PathCandidates()
+    zero_path = None
     visible = 0
     traced_rays = 0
     escaped = 0
@@ -161,6 +165,7 @@ def trace_receiver(point_id, position, baked_rgb, tree, face_ids, emitter, args)
         faces = [face]
         scatter_albedos = []
         continuation_cosines = []
+        termination = "max-bounces"
         for bounce in range(args.max_bounces + 1):
             rho = albedo(face)
             light = Vector((
@@ -188,32 +193,27 @@ def trace_receiver(point_id, position, baked_rgb, tree, face_ids, emitter, args)
                     total = sample_direct if bounce == 0 else sample_indirect
                     for c in range(3):
                         total[c] += contribution[c]
-                    # Keep a bounded set of real sampled candidates, favoring
-                    # direct and distinct colored-wall transport on white objects.
-                    bucket = "direct" if bounce == 0 else "red" if 4 in faces[1:] else "green" if 0 in faces[1:] else "other"
-                    score = sum(contribution)
-                    previous = representatives.get(bucket)
-                    if previous is None or score > previous[0]:
-                        representatives[bucket] = (score, {
-                            "points": [list(light)] + list(reversed(vertices)),
-                            "linearRgb": contribution,
-                            "weightedRgb": [c / args.samples for c in contribution],
-                            "bounces": bounce,
-                            "sample": sample,
-                            "surfaces": ["area emitter"] + [SURFACES[f] for f in reversed(faces)],
-                            "kind": "direct" if bounce == 0 else "indirect",
-                            "throughputRgb": throughput.copy(),
-                            "scatterAlbedos": scatter_albedos + [rho],
-                            "continuationCosines": continuation_cosines.copy(),
-                            "continuationPdfs": [c / math.pi for c in continuation_cosines],
-                            "connection": {
-                                "distanceSquared": distance_squared,
-                                "surfaceCosine": cosine_surface,
-                                "emitterCosine": cosine_light,
-                                "areaPdf": 1 / emitter["area"],
-                                "geometryTerm": geometry,
-                            },
-                        })
+                    representatives.add({
+                        "points": [list(light)] + list(reversed(vertices)),
+                        "linearRgb": contribution,
+                        "weightedRgb": [c / args.samples for c in contribution],
+                        "bounces": bounce,
+                        "sample": sample,
+                        "surfaces": ["area emitter"] + [SURFACES[f] for f in reversed(faces)],
+                        "kind": "direct" if bounce == 0 else "indirect",
+                        "transportKind": "direct" if bounce == 0 else "red-wall" if 4 in faces[1:] else "green-wall" if 0 in faces[1:] else "other-indirect",
+                        "throughputRgb": throughput.copy(),
+                        "scatterAlbedos": scatter_albedos + [rho],
+                        "continuationCosines": continuation_cosines.copy(),
+                        "continuationPdfs": [c / math.pi for c in continuation_cosines],
+                        "connection": {
+                            "distanceSquared": distance_squared,
+                            "surfaceCosine": cosine_surface,
+                            "emitterCosine": cosine_light,
+                            "areaPdf": 1 / emitter["area"],
+                            "geometryTerm": geometry,
+                        },
+                    })
             if bounce == args.max_bounces:
                 truncated += 1
                 break
@@ -226,21 +226,40 @@ def trace_receiver(point_id, position, baked_rgb, tree, face_ids, emitter, args)
             traced_rays += 1
             hit, hit_normal, hit_triangle, _ = tree.ray_cast(location + normal * EPSILON, direction)
             if hit is None:
+                vertices.append(list(location + normal * EPSILON + direction * 2))
+                termination = "escaped-scene"
                 escaped += 1
                 break
             face = face_ids[hit_triangle]
+            vertices.append(list(hit))
+            faces.append(face)
             if face == 15:
                 # NEE already estimates emitted radiance. Adding emission on
                 # BSDF hits without MIS would double-count this same integral.
                 emitter_hits += 1
+                termination = "emitter-hit-excluded-by-nee"
                 break
             if hit_normal.dot(direction) >= 0:
                 # Opaque one-sided diffuse faces do not scatter from their back.
                 backface_hits += 1
+                termination = "opaque-backface"
                 break
             location, normal = hit, hit_normal.normalized()
-            vertices.append(list(hit))
-            faces.append(face)
+        if zero_path is None and not any(sample_direct + sample_indirect) and len(vertices) >= 2:
+            zero_path = {
+                "points": list(reversed(vertices)),
+                "linearRgb": [0.0, 0.0, 0.0],
+                "weightedRgb": [0.0, 0.0, 0.0],
+                "bounces": bounce,
+                "sample": sample,
+                "surfaces": (["escaped scene (display extent)"] if termination == "escaped-scene" else []) + [SURFACES[f] for f in reversed(faces)],
+                "kind": "unlit",
+                "termination": termination,
+                "throughputRgb": throughput.copy(),
+                "scatterAlbedos": scatter_albedos.copy(),
+                "continuationCosines": continuation_cosines.copy(),
+                "continuationPdfs": [c / math.pi for c in continuation_cosines],
+            }
         for c in range(3):
             direct_sum[c] += sample_direct[c]
             indirect_sum[c] += sample_indirect[c]
@@ -249,7 +268,9 @@ def trace_receiver(point_id, position, baked_rgb, tree, face_ids, emitter, args)
             mean[c] += delta / sample
             m2[c] += delta * (value - mean[c])
 
-    paths = [representatives[key][1] for key in ("direct", "red", "green", "other") if key in representatives][:3]
+    paths = representatives.paths()
+    if not paths and zero_path is not None:
+        paths = [zero_path]
     return {
         "id": point_id,
         "position": position,
@@ -295,6 +316,7 @@ def main():
         points.append(trace_receiver(point_id, position, baked_rgb, tree, face_ids, emitter, args))
         if (point_id + 1) % 50 == 0:
             print(f"Traced {point_id + 1}/500 receivers at {args.samples} samples each", flush=True)
+    path_count_policy = select_path_counts(points)
     metadata = {
         "generator": "scripts/trace-cornell-light-paths.py",
         "generatorSha256": digest(Path(__file__)),
@@ -303,6 +325,12 @@ def main():
         "randomSequence": "Python random.Random(seed + pointId * 1000003); sample numbers are 1-based",
         "samplesPerPoint": args.samples,
         "maxBounces": args.max_bounces,
+        "pathCountPolicy": path_count_policy,
+        "receiverSampling": {
+            "baseCount": len(receivers),
+            "targetCount": 0,
+            "method": "The original 500 receiver positions and baked comparison RGB strings are preserved exactly; no additional receivers.",
+        },
         "materialModel": "Reconstructed Lambertian diffuse reflectances; NOT recovered original materials",
         "materials": {name: {"linearReflectance": rgb} for name, rgb in MATERIALS.items()},
         "materialAssignment": {SURFACES[i]: "green" if i == 0 else "red" if i == 4 else "white" for i in range(15)},
@@ -316,8 +344,8 @@ def main():
             "emitterHits": "Continuation rays hitting the emitter terminate with zero extra emission, avoiding double counting the NEE integral; opaque backface hits and exterior escape also terminate with zero.",
             "standardError": "sqrt(M2 / (N*(N-1))), Welford accumulation over independent per-sample sums of ALL direct and indirect connections, including zero samples. Does not measure finite-bounce bias.",
             "bias": "Transport is truncated after maxBounces intermediate reflections (plus receiver). Missing higher-order energy and a small numerical ray-origin offset introduce bias.",
-            "pathMetadata": "scatterAlbedos and continuationCosines/Pdfs are receiver-to-emitter; points and surfaces are emitter-to-receiver. linearRgb is one connection estimate; weightedRgb = linearRgb / samplesPerPoint.",
-            "representatives": "At most 3 successful sampled connections: strongest direct, red-wall indirect, green-wall indirect, then other indirect if space remains. Illustrative, selection-biased examples; never sum these to reconstruct the full estimate.",
+            "pathMetadata": "scatterAlbedos and continuationCosines/Pdfs are receiver-to-terminal; successful points and surfaces are emitter-to-receiver. Unlit points/surfaces are actual zero-energy terminal-to-receiver trajectories; escaped endpoints are two scene units along the sampled direction, not surface hits. linearRgb is one connection estimate; weightedRgb = linearRgb / samplesPerPoint.",
+            "representatives": "One to four distinct actual sampled paths selected by traced luminance relative to the positive p90. Candidates preserve direct and colored-wall indirect diversity. A zero-energy receiver shows one actual sampled unlit continuation. Illustrative, selection-biased examples; never sum these to reconstruct the full estimate.",
             "rayEpsilon": EPSILON,
             "environmentRadiance": [0, 0, 0],
         },
