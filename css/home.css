@@ -92,6 +92,11 @@
   text-align: left;
 }
 
+.cornell-point-details,
+.cornell-sample-details {
+  display: contents;
+}
+
 .cornell-path-annotation[hidden] .cornell-panel {
   visibility: hidden;
 }
@@ -250,20 +255,52 @@
     gap: 8px;
   }
 
-  .cornell-panel {
-    position: absolute;
+  .cornell-panel,
+  .cornell-compact .cornell-panel {
+    position: fixed;
+    z-index: 10;
     grid-area: auto;
-    bottom: calc(100% + 8px);
+    grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+    top: calc(1rem * var(--cornell-scale, 1));
     left: 50%;
     transform: translateX(-50%);
     width: max-content;
-    max-width: 100%;
-    max-height: var(--cornell-headroom, 0px);
-    min-height: 0;
-    line-height: 1.25;
-    overflow: auto;
+    max-width: calc(100% - 2rem * var(--cornell-scale, 1));
+    min-width: 0;
+    gap: 1em;
+    padding: 0.8em;
+    line-height: 1.3;
     pointer-events: auto;
-    overscroll-behavior: contain;
+  }
+
+  .cornell-point-details,
+  .cornell-sample-details {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    gap: 0.5em;
+  }
+
+  .cornell-panel .cornell-stat-table {
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 0.5em;
+  }
+
+  .cornell-panel .cornell-stat-table dd,
+  .cornell-panel .cornell-baked-rgb,
+  .cornell-panel .cornell-contribution-bounces {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cornell-panel .cornell-contribution-heading {
+    grid-template-columns: 6ch minmax(0, 1fr);
+    gap: 0.5em;
+  }
+
+  .cornell-panel .cornell-contribution>div,
+  .cornell-panel .cornell-point-heading>div {
+    min-width: 0;
   }
 
   #icons>a>img {

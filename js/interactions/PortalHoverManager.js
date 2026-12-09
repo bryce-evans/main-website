@@ -337,26 +337,30 @@ class PortalHoverManager {
     this.annotation.title = 'RGB estimates and sample contributions use linear scene-relative values. Shown paths are representative, not the full sum; each sample contribution is divided by the sample count in the mean. Full material assumptions and sampling metadata are in the Cornell data inspector.';
     this.annotation.innerHTML = `
       <section class="cornell-panel" aria-label="Cornell color and sample paths">
-        <div class="cornell-point-heading">
-          <span class="cornell-path-swatch cornell-baked-swatch"></span>
-          <div>
-            <div class="cornell-path-heading cornell-point-id"></div>
-            <div class="cornell-baked-rgb"></div>
-            <div class="cornell-reference-view" hidden>Reference-view reflection</div>
+        <div class="cornell-point-details">
+          <div class="cornell-point-heading">
+            <span class="cornell-path-swatch cornell-baked-swatch"></span>
+            <div>
+              <div class="cornell-path-heading cornell-point-id"></div>
+              <div class="cornell-baked-rgb"></div>
+              <div class="cornell-reference-view" hidden>Reference-view reflection</div>
+            </div>
           </div>
+          <dl class="cornell-stat-table cornell-paired-stats">
+            <dt>Samples</dt><dd class="cornell-sample-count"></dd>
+            <dt>Rays</dt><dd class="cornell-ray-count"></dd>
+          </dl>
+          <dl class="cornell-stat-table cornell-estimate-table">
+            <dt>Estimate</dt><dd></dd>
+            <dt>Direct</dt><dd></dd>
+            <dt>Indirect</dt><dd></dd>
+          </dl>
         </div>
-        <dl class="cornell-stat-table cornell-paired-stats">
-          <dt>Samples</dt><dd class="cornell-sample-count"></dd>
-          <dt>Rays</dt><dd class="cornell-ray-count"></dd>
-        </dl>
-        <dl class="cornell-stat-table cornell-estimate-table">
-          <dt>Estimate</dt><dd></dd>
-          <dt>Direct</dt><dd></dd>
-          <dt>Indirect</dt><dd></dd>
-        </dl>
-        <div class="cornell-path-heading">Sample paths</div>
-        <div class="cornell-path-list"></div>
-        <div class="cornell-empty-paths">No contributing paths</div>
+        <div class="cornell-sample-details">
+          <div class="cornell-path-heading">Sample paths</div>
+          <div class="cornell-path-list"></div>
+          <div class="cornell-empty-paths">No contributing paths</div>
+        </div>
       </section>`;
     this.annotationHeading = this.annotation.querySelector('.cornell-point-id');
     this.bakedRgb = this.annotation.querySelector('.cornell-baked-rgb');

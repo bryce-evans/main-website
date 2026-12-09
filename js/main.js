@@ -8,8 +8,6 @@ function layoutPage() {
   const panelHeight = Math.max(0, $('#cube-stage').height() - $('#cube-canvas').height());
   const top = Math.max(32, ($('.title.section').height() - footerHeight) / 2 - (title.height() - panelHeight) / 2);
   title.css('top', top + 'px');
-  // The touch card may use only the existing blank area above the canvas.
-  document.getElementById('cube-stage').style.setProperty('--cornell-headroom', Math.max(0, top - 16) + 'px');
   const contentBottom = document.getElementById('title-name').getBoundingClientRect().bottom + window.scrollY;
   // The diagonal's transparent upper area permits a tighter short-screen floor.
   $('.footer').css('top', Math.max($(window).height() - footerHeight - 18, contentBottom - 32));

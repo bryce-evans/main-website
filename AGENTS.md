@@ -815,16 +815,24 @@ There are no bottom explanatory notes or horizontal dividers.
 The full data inspector provides sample-count weighting and surface routes.
 The baked swatch is comparison data, not the traced estimate.
 
-On touch devices, the panel appears **above the cube**, centered in the existing
-blank area, with viewport-scaled text and unwrapped statistic rows. Absolute
-positioning keeps it out of page layout: creation, selection changes and hiding
-cannot move the canvas or title. It ends 8 CSS pixels above the canvas, with
-height limited to the available headroom and an 8-pixel top clearance. On short
-screens its contents scroll rather than overlapping the cube or pushing it down.
-Desktop retains its right-side column. Both layouts keep the cube centered.
-Page centering ignores desktop panel overflow; a resize observer updates layout
-and footer clearance. Touch selection stays pinned to the receiver while the
-camera moves, not to the last screen coordinate.
+On touch devices, the complete panel is horizontally centered and shrinks to its
+content. Each of its two columns uses its own content width, rather than stretching
+to equal halves. Its maximum width leaves **1rem of clearance at the left and
+right**, with the same top inset, scaled to remain 16 screen pixels on the site's
+wide mobile layout. It is fixed above the canvas and may overlap it; there
+is no headroom height cap or internal scrolling that hides sample information.
+Two columns keep it wide rather than tall: the point ID, baked swatch/RGB, sample
+and ray counts, and estimate/direct/indirect values are on the left; all selected
+sample IDs, bounce captions and RGB contributions are on the right.
+Samples and Rays use separate rows on touch layouts. Long RGB values and captions
+wrap within their columns rather than overflowing or being truncated.
+Viewport-scaled text retains the existing compact phone font size.
+The two semantic groups flatten into the existing single-column panel on desktop.
+Creating, changing and hiding the fixed touch panel cannot move the canvas,
+title or footer. Desktop retains its right-side column. Page centering ignores
+desktop panel overflow; a resize observer updates layout and footer clearance.
+Touch selection stays pinned to the receiver while the camera moves, not to the
+last screen coordinate.
 
 `js/data/cornell-light-paths.json` is a **version-2 dataset with 500 preserved
 receivers**, not 500 individual paths. The current dataset uses **1,024 independent
