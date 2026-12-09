@@ -90,9 +90,19 @@ main-website/
 
 The landing page loads `base.css` then `home.css`; the Mandarin page loads
 `base.css` then `pages/why-zh.css`. The eulogy loads only its own stylesheet to
-preserve its separate typography and white background. The small color and 404
-pages remain self-contained. Obsolete draft-card, gradient, and animation styles
-and the unreferenced `fadein.css`/`skew.css` experiments have been removed.
+preserve its separate typography and white background. The small color page
+remains self-contained. The 404 page loads `/css/base.css` for the homepage's
+paper texture, Zona heading, body typography, orange links and angled blue footer;
+its inline CSS controls error-page layout and the ripped-cube illustration.
+`images/cube-ripped.png` supplies the transparent torn shell and
+`images/cube-ripped-2.png` the detached center, positioned at its lower right.
+A CSS checkerboard sits behind the shell, clipped inside its outer silhouette:
+it shows through the missing center, while the surrounding page keeps its paper
+texture. The composition scales together on narrow screens and remains a static
+image, not another WebGL instance. Root-relative stylesheet, favicon and artwork
+URLs preserve the page when served for nested missing paths.
+Obsolete draft-card, gradient, and animation styles and the unreferenced
+`fadein.css`/`skew.css` experiments have been removed.
 
 The active local assets are the four social icons, the blue-white paper texture,
 `zhongwen.svg`, Zona and Helvetica Neue fonts, and `Museo_Slab_300.otf`. The homepage
@@ -1110,10 +1120,14 @@ the corresponding HTML file and redirects:
 - `/path/` → `/path/index.html`, if that file exists
 
 This is a redirect, not a rewrite or SPA fallback. The host must serve the custom
-error document without first changing the requested URL. The Python development
-server does **not** install that fallback, and the app spec does not explicitly
-configure an error document; verify the host's error-document setting when
-deploying. No routing setting is changed by the organizational cleanup.
+error document without first changing the requested URL. `npm run serve` now
+serves the root `404.html` for missing GET requests, retaining HTTP **404** and
+the requested URL. Missing HEAD requests return the same headers and status but
+no body, so the page's HTML-candidate check cannot mistake an error for a match.
+Other error statuses retain Python's normal handling. Restart an already-running
+server after this change; plain `python3 -m http.server` still uses its built-in
+error page. The app spec does not explicitly configure a production error document;
+verify the host's error-document setting separately when deploying.
 
 The fallback script runs after its loading and not-found elements have parsed.
 Missing URLs with file extensions show the 404 message immediately; extensionless

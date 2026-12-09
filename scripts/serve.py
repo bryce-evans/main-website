@@ -17,6 +17,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", nargs="?", type=int, default=8000)
     args = parser.parse_args()
+    def send_error(self, code, message=None, explain=None):
+        if code == 404 and self.command in ("GET", "HEAD"):
+            try:
+                content = (Path(self.directory) / "404.html").read_bytes()
+            except OSError:
+                return super().send_error(code, message, explain)
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(content)
+            return
+        super().send_error(code, message, explain)
+
     root = Path(__file__).resolve().parent.parent
     handler = partial(DevelopmentHandler, directory=str(root))
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
