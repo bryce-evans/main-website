@@ -210,6 +210,23 @@
   top: max(0, 50% - 320px);
 }
 
+.cube-only #title-name,
+.cube-only .footer,
+.cube-only #debug_uvs,
+.cube-only #debug-indicator {
+  display: none !important;
+}
+
+.cube-only .title.section {
+  min-height: 100vh;
+  display: grid;
+  align-items: center;
+}
+
+.cube-only .title.section-content {
+  position: static;
+}
+
 #debug_uvs {
   position: fixed;
   top: 0;

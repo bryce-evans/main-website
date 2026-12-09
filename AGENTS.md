@@ -592,9 +592,17 @@ Dragging more than five CSS pixels remains an orbit gesture.
 
 ### Cornell candidate experiment
 
-[`cornell-comparison.html`](cornell-comparison.html) is the tabbed experiment report:
-original room plus four Stanford-inspired reconstructions, each with offline
-Blender front/inspection renders, a live portal, asset links and limitations.
+[`cornell-boxes.html`](cornell-boxes.html) is the minimal **Cornell Box Test** viewer:
+the original room plus four Stanford-inspired reconstructions, selected by
+**Box 1** through **Box 5**. **Blender front**, **Blender side**, and **Interactive**
+switch between offline renders and the live portal. The interactive iframe uses
+`?scene=cornell_box&variant=...&view=cube`: only the centered cube and its light-path
+interaction appear on the shared paper texture, with no homepage title, links,
+footer or debug UI. Normal homepage and scene-preview URLs retain their layout.
+The viewer has no descriptive copy, captions, evaluation notes or package details.
+Only the active interactive iframe loads; switching to either Blender image
+unloads it. Box tabs preserve hash deep links and arrow/Home/End keyboard
+navigation. Image-only browsing does not fetch transport datasets.
 The original model and radiance estimates are unchanged; its representative-path
 selection uses the same brightness-dependent count as the candidates. References are Henrik Wann Jensen's
 [Cornell images](https://graphics.stanford.edu/~henrik/images/cbox.html), not

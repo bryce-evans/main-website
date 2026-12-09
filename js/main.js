@@ -2,6 +2,7 @@ import { MainPortalCube } from './MainPortalCube.js';
 
 // Keep the angled footer below the title, including on short viewports.
 function layoutPage() {
+  if (document.documentElement.classList.contains('cube-only')) return;
   const footerHeight = $('.footer').height() * 2 - 9;
   const title = $('.title.section-content');
   // Ignore any desktop panel overflow when centering the canvas.

@@ -11,7 +11,7 @@ graphics, photography, and an interactive WebGL portal cube.
   and rippling toruses respond to the pointer.
 - **Cornell rooms:** one complete room per visit, cycling through boxes 1–5.
   Only the next room preloads; retired rooms release their assets. Hover to explore
-  illustrated light paths and sampled colors in [the tabbed report](cornell-comparison.html).
+  illustrated light paths and sampled colors in [Cornell Box Test](cornell-boxes.html).
 - **Metallic knots:** hover near moving balls to reveal local tube cutouts;
   click or tap a knot to reveal all its balls for three seconds.
 - **Smooth exploration:** upcoming scene sets preload in the background, with

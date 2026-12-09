@@ -20,6 +20,12 @@
   <meta name="twitter:image" content="https://bryce.me/images/home-cube-preview.jpg">
   <meta name="twitter:image:alt" content="A colorful 4D cube centered on a white paper background">
 
+  <script>
+    if (new URLSearchParams(window.location.search).get('view') === 'cube') {
+      document.documentElement.classList.add('cube-only');
+    }
+
+  </script>
   <script type="importmap">
     { "imports": { "three": "./webgl-portals/modules/three.js/build/three.module.js" } }
     </script>
