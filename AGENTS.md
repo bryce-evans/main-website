@@ -367,10 +367,10 @@ opening stage advances **directly to Cornell**, not to a second colorful stage.
 It then loops through **Cornell boxes → metallic knots → colorful geometry**.
 Every stage, including the opening stage, uses the same completion rule:
 
-**Reveal 8 fresh side scenes within any rolling 1.5-second window.**
+**Reveal 6 fresh side scenes within any rolling 1.5-second window.**
 
 This targets a short, fast spin rather than moderate face-to-face browsing.
-The nominal reveal rate is about 5.33 per second. Reveals are not quarter-turns:
+The nominal reveal rate is 4 per second. Reveals are not quarter-turns:
 multiple faces can become visible together,
 and scene preparation can limit fresh replacements. Tune `SceneAct.reveal_count`
 and `SceneAct.reveal_window` together; this is a reveal-rate proxy, not a direct
@@ -387,7 +387,7 @@ Reveals older than 1.5 seconds expire. There is no time-only deadline or
 generated-side cap: slow rotation or waiting alone cannot advance the stage.
 After each stage change, a separate **five-second cooldown** blocks another
 change. Reveals still count and expire during the cooldown. Completion is checked
-against the current rolling window every frame, not latched: eight fresh reveals
+against the current rolling window every frame, not latched: six fresh reveals
 must still be within the last 1.5 seconds when the cooldown allows a transition.
 A fast burst early in the cooldown cannot cause a delayed transition after it
 expires while the user slows down or stops. A qualifying trigger advances on the
@@ -464,7 +464,7 @@ reload message rather than publishing incomplete content.
 Reveal history and assignment tracking reset on every stage, so leftover scenes
 from an earlier stage or cycle do not count. `getActInfo()` reports generated
 sides, `recentReveals` in the rolling window, reveal progress, and the
-`reveal_count: 8` and `reveal_window: 1500` requirement. `scenesPrepared` and
+`reveal_count: 6` and `reveal_window: 1500` requirement. `scenesPrepared` and
 `preparationError` describe the current spare pool; `nextAct` exposes the upcoming
 type, loading/ready/error status, and number of prepared scenes.
 

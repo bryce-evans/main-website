@@ -28,7 +28,7 @@ class SceneAct {
     this.actType = actType; // 'initial', 'colorful_geo', 'cornell_box', 'knots'
 
     // Require a short, fast burst rather than sustained face-to-face browsing.
-    this.reveal_count = 8;
+    this.reveal_count = 6;
     this.reveal_window = 1500; // milliseconds
 
     // Configuration for scene generation

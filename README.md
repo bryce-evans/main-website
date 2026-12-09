@@ -5,7 +5,7 @@ graphics, photography, and an interactive WebGL portal cube.
 
 ## Features
 
-- **Interactive cube:** drag to explore; reveal 8 new side scenes within 1.5 seconds
+- **Interactive cube:** drag to explore; reveal 6 new side scenes within 1.5 seconds
   to advance through colorful geometry, Cornell rooms, and metallic knots.
 - **Playful geometry:** bouncing cubes, falling cone faces, spiking polyhedra,
   and rippling toruses respond to the pointer.
