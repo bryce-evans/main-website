@@ -108,6 +108,8 @@ export async function mountBrokenCube(container, stage, homeLink) {
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
   const direction = camera.position.clone().normalize();
+  // Roll only the shell's view; the detached piece keeps its baked camera.
+  const shellCamera = camera.clone();
   const { mesh: piece, targets } = bakePiece(renderer, rooms, direction);
   for (const room of rooms) {
     const subject = room.children.find(child => child.isMesh && child.material.side === THREE.FrontSide);
@@ -116,7 +118,7 @@ export async function mountBrokenCube(container, stage, homeLink) {
   const shellScene = new THREE.Scene();
   const portal = new CubePortalLayout(
     [rooms[0], rooms[0], rooms[1], rooms[1], rooms[2], rooms[2]],
-    camera, renderer, { size: 10 }
+    shellCamera, renderer, { size: 10 }
   );
   shellScene.add(portal);
   const pieceScene = new THREE.Scene();
@@ -134,6 +136,10 @@ export async function mountBrokenCube(container, stage, homeLink) {
   camera.position.multiplyScalar(3);
   const hold = 0.65;
   const duration = hold + (motion.samples.length - 1) / motion.rate;
+  const tiltDuration = 0.12;
+  const tiltAngle = THREE.MathUtils.degToRad(15);
+  let shellTilt = -1;
+  let shellNeedsRender = true;
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let elapsed = 0;
@@ -160,8 +166,20 @@ export async function mountBrokenCube(container, stage, homeLink) {
       .addScaledVector(screenUp, position.y - motion.startHeight)
       .addScaledVector(direction, position.z);
     piece.quaternion.copy(viewRotation).multiply(rotation);
+    const tiltProgress = reducedMotion.matches ? 1 : THREE.MathUtils.clamp((elapsed - hold) / tiltDuration, 0, 1);
+    const tilt = tiltAngle * (1 - (1 - tiltProgress) ** 3);
+    if (tilt !== shellTilt) {
+      shellCamera.quaternion.copy(viewRotation);
+      shellCamera.rotateZ(tilt);
+      shellTilt = tilt;
+      shellNeedsRender = true;
+    }
+    if (shellNeedsRender) {
+      renderPortals(shellScene, shellCamera, renderer);
+      shellNeedsRender = false;
+    }
     renderer.autoClear = true;
-    renderer.render(shellScene, camera);
+    renderer.render(shellScene, shellCamera);
     // The piece is a separate object, not a portal subject. Composite after the
     // shell so the portal's outer depth cannot hide the cube as it falls out.
     renderer.autoClear = false;
@@ -208,9 +226,10 @@ export async function mountBrokenCube(container, stage, homeLink) {
     camera.top = originY / scale;
     camera.bottom = -(height - originY) / scale;
     camera.updateProjectionMatrix();
-    // Rooms and camera are static between resizes; never redraw six portals
-    // every frame just to rotate the independent baked mesh.
-    renderPortals(shellScene, camera, renderer);
+    shellCamera.copy(camera);
+    shellTilt = -1;
+    // Refresh portal views only during the short tilt or after a resize.
+    shellNeedsRender = true;
     draw();
   }
   container.appendChild(renderer.domElement);
