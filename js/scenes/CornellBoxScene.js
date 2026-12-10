@@ -24,8 +24,6 @@ async function loadCornellModel(variant) {
 }
 
 async function loadCornellPaths(variant) {
-  // Subsurface studies have no dataset: the surface tracer cannot model a BSSRDF.
-  if (!variant.dataUrl) return null;
   const response = await fetch(variant.dataUrl);
   if (!response.ok) throw new Error(`Could not load Cornell light paths: HTTP ${response.status}`);
   const dataset = await response.json();
@@ -135,7 +133,7 @@ function loadCornellAssets(asset, variant) {
     const traceScale = new THREE.Vector3().fromArray(model.userData.traceSourceToModelScale);
     const renderTransform = placement.clone().scale(traceScale);
     const normalTransform = new THREE.Matrix3().getNormalMatrix(renderTransform);
-    for (const point of dataset?.points ?? []) {
+    for (const point of dataset.points) {
       point.position.applyMatrix4(renderTransform);
       point.normal.applyMatrix3(normalTransform).normalize();
       point.referenceView?.cameraPosition.applyMatrix4(renderTransform);
@@ -215,7 +213,7 @@ class CornellBoxScene extends THREE.Scene {
     // A warmed package installs synchronously; never publish an unloaded face.
     if (!assets.data) await assets.ready;
     if (this.disposed) return;
-    const { model, points = [], metadata = null, maxPathVertices, renderTransform, environment } = assets.data;
+    const { model, points, metadata, maxPathVertices, renderTransform, environment } = assets.data;
     this.model = model.clone(true);
     this.add(this.model);
     this.environment = environment;
@@ -223,11 +221,6 @@ class CornellBoxScene extends THREE.Scene {
     this.points = points;
     this.metadata = metadata;
     this.renderTransform = renderTransform;
-    if (!points.length) {
-      this.updateMatrixWorld(true);
-      this.isReady = true;
-      return;
-    }
     for (const color of [0xffefa0, 0x82e6ff, 0xff9ed2, 0xa5f08b]) {
       const geometry = new LineGeometry().setPositions(new Float32Array(maxPathVertices * 3));
       geometry.instanceCount = 0;
@@ -276,7 +269,7 @@ class CornellBoxScene extends THREE.Scene {
   }
 
   acceptsPointerHover(portal) {
-    if (!this.isReady || !portal || !this.points.length) return false;
+    if (!this.isReady || !portal) return false;
     const normals = portal.geometry.getAttribute('normal');
     if (!normals) return false;
     this.portalNormal.fromBufferAttribute(normals, 0).transformDirection(portal.matrixWorld);
@@ -377,8 +370,6 @@ class CornellBoxScene extends THREE.Scene {
   }
 
   beginWarmup() {
-    // Baked-only studies have no receiver overlays to compile.
-    if (!this.points.length) return;
     const activePoint = this.activePoint;
     const endpointVisible = this.endpoint.visible;
     const state = this.pathLines.map(({ solid, occluded }) => [solid.visible, occluded.visible, solid.geometry.instanceCount]);
