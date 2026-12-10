@@ -82,8 +82,8 @@ Paths below are relative to the repository root.
 | `?scene=colorful_geo` | Random procedural shapes |
 | `?scene=colorful_geo.cone` | One shape: `box`, `cone`, `dodecahedron`, `icosahedron`, `tetrahedron`, or `torus` |
 | `?scene=cornell-box1` through `?scene=cornell-box5` | Pin the corresponding Cornell room; box 1 is the original |
-| `?scene=cornell_box` | Shared original Cornell room, facing the opening |
-| `?scene=cornell_box&variant=cornell-box-2` | Cornell candidate; IDs `cornell-box-2` through `cornell-box-5` |
+| `?scene=cornell-box` | Shared original Cornell room, viewed from above and to the right |
+| `?scene=cornell-box&variant=cornell-box-2` | Cornell candidate; IDs `cornell-box-2` through `cornell-box-5` |
 | `?scene=knots` | Random metallic knots |
 | `?scene=knots&p=3&q=5` | Fixed knot winding |
 | `?scene=gsplat` | Local cactus test scan (untracked PLY; Spark also supports SPZ) |

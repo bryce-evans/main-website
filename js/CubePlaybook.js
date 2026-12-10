@@ -26,7 +26,7 @@ function waitForIdle() {
  */
 class SceneAct {
   constructor(actType, options = {}) {
-    this.actType = actType; // 'initial', 'colorful_geo', 'cornell_box', 'knots', 'gsplat'
+    this.actType = actType; // 'initial', 'colorful_geo', 'cornell-box', 'knots', 'gsplat'
 
     // Require a short, fast burst rather than sustained face-to-face browsing.
     this.reveal_count = 6;
@@ -67,7 +67,7 @@ class SceneAct {
         return new TorusKnotScene({ size: 5, p, q });
       }
 
-      case 'cornell_box':
+      case 'cornell-box':
         return new CornellBoxScene({ size: 5, variant });
 
       case 'gsplat':
@@ -87,13 +87,13 @@ class CubePlaybook {
   constructor(params = new URLSearchParams()) {
     const requestedScene = params.get('scene') || '';
     const cornellNumber = /^cornell-box([1-5])$/.exec(requestedScene)?.[1];
-    const selection = cornellNumber ? 'cornell_box' : requestedScene;
+    const selection = cornellNumber ? 'cornell-box' : requestedScene;
     const [sceneType, geometryType, extra] = selection.split('.');
     const validSelection = (sceneType === 'colorful_geo' &&
       (geometryType === undefined || RandomGeometryScene.geometryTypes.includes(geometryType)) &&
-      extra === undefined) || selection === 'cornell_box' || selection === 'knots' || selection === 'gsplat';
+      extra === undefined) || selection === 'cornell-box' || selection === 'knots' || selection === 'gsplat';
     this.sceneOverride = validSelection ? sceneType : null;
-    this.cornellVariantOverride = this.sceneOverride === 'cornell_box' ?
+    this.cornellVariantOverride = this.sceneOverride === 'cornell-box' ?
       getCornellVariant(cornellNumber ? CORNELL_STAGE_ORDER[Number(cornellNumber) - 1] :
         params.get('variant') ?? undefined).id : null;
     this.nextCornellIndex = 0;
@@ -121,7 +121,7 @@ class CubePlaybook {
       }),
 
       // The opening geometry stage advances directly to Cornell.
-      new SceneAct('cornell_box'),
+      new SceneAct('cornell-box'),
       new SceneAct('knots'),
       // Later cycles use random geometry instead of the opening face configuration.
       new SceneAct('colorful_geo')
@@ -152,7 +152,7 @@ class CubePlaybook {
 
   createPool(index) {
     let variant = null;
-    if (this.schedule[index].actType === 'cornell_box') {
+    if (this.schedule[index].actType === 'cornell-box') {
       // Reserve the visit's variant before preload; all faces and spares share it.
       variant = this.cornellVariantOverride ?? CORNELL_STAGE_ORDER[this.nextCornellIndex];
       if (!this.cornellVariantOverride) {
@@ -175,8 +175,8 @@ class CubePlaybook {
     if (pool.cancelled || this.disposed || pool.assetsReady) return;
     const actType = this.schedule[pool.index].actType;
     if (actType === 'knots') await TorusKnotScene.preloadAssets();
-    if (actType === 'cornell_box' || actType === 'gsplat') {
-      const assets = pool.assets ??= actType === 'cornell_box' ?
+    if (actType === 'cornell-box' || actType === 'gsplat') {
+      const assets = pool.assets ??= actType === 'cornell-box' ?
         CornellBoxScene.retainAssets(pool.variant) : GaussianSplatScene.retainAssets();
       try {
         await assets.ready;
@@ -212,7 +212,7 @@ class CubePlaybook {
       });
       await this.prepareActAssets(this.currentPool);
       requireActive();
-      const count = this.sceneOverride === 'cornell_box' ? 1 : 6;
+      const count = this.sceneOverride === 'cornell-box' ? 1 : 6;
       for (let side = 0; side < count; side++) {
         await waitForIdle();
         requireActive();
@@ -232,7 +232,7 @@ class CubePlaybook {
       requireActive();
       // No first-use model/shader work may compete with the opening turn or
       // an immediate drag into Cornell. Fill both pools before publication.
-      if (this.sceneOverride !== 'cornell_box') {
+      if (this.sceneOverride !== 'cornell-box') {
         this.preparationStarted = true;
         await this.schedulePreparation();
       }

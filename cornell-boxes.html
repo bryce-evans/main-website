@@ -172,7 +172,7 @@
       element('render').hidden = live;
       element('portal').hidden = !live;
       if (live) {
-        element('portal').src = `/?scene=cornell_box&variant=${variant.id}&view=cube`;
+        element('portal').src = `/?scene=cornell-box&variant=${variant.id}&view=cube`;
       } else {
         element('portal').removeAttribute('src');
         element('render').src = `images/cornell/${variant.id}-${view}.jpg`;

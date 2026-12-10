@@ -92,7 +92,7 @@
   <p>This URL now inspects the offline Blender dataset. It no longer generates illustrative browser paths.
     The website loads the saved data; no ray tracing runs on hover.</p>
   <label>Scene variant <select id="variant"></select></label>
-  <p><a id="preview" href="../?scene=cornell_box">Open this scene in the cube</a></p>
+  <p><a id="preview" href="../?scene=cornell-box">Open this scene in the cube</a></p>
   <section id="original-provenance">
     <p><strong>Reconstructed materials, not recovered originals:</strong> the downloaded Blender scene uses a baked image connected to an Emission shader.
       The tracer preserves its geometry and all 500 receiver positions and baked colors, but declares new matte white/red/green reflectances and a downward-facing ceiling area emitter.
@@ -220,7 +220,7 @@
         params.set('variant', selector.value);
         window.location.search = params.toString();
       });
-      document.getElementById('preview').href = `../?scene=cornell_box&variant=${variant.id}`;
+      document.getElementById('preview').href = `../?scene=cornell-box&variant=${variant.id}`;
       const download = document.getElementById('download');
       download.href = variant.dataUrl;
       download.download = variant.dataUrl.split('/').pop();

@@ -30,7 +30,7 @@ class MainPortalCube {
     const width = target.offsetWidth;
     const height = target.offsetHeight;
     this.playbook = new CubePlaybook(new URLSearchParams(window.location.search));
-    this.cornellDemo = this.playbook.sceneOverride === 'cornell_box';
+    this.cornellDemo = this.playbook.sceneOverride === 'cornell-box';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setClearColor(0x000000, 0);
@@ -67,7 +67,9 @@ class MainPortalCube {
 
     // Compensate for initial turn
     camera.position.set(8.6, 5.3, 12.2);
-    if (this.cornellDemo) camera.position.set(1.5, 1, 18);
+    // Cornell previews skip the intro: show the opening, right wall, and ceiling
+    // from roughly 27 degrees right and 16 degrees above the room's center.
+    if (this.cornellDemo) camera.position.set(8, 5.2, 16);
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 

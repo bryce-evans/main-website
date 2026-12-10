@@ -45,5 +45,8 @@ npm run serve
 
 Open **http://127.0.0.1:8000/**. No build step is required.
 
+Cornell previews (`?scene=cornell-box` or `?scene=cornell-box1` through
+`cornell-box5`) start from an elevated front-right angle, without the intro turn.
+
 For development instructions, debugging, deployment, and detailed feature behavior,
 see [AGENTS.md](AGENTS.md).
