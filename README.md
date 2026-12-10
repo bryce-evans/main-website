@@ -14,6 +14,10 @@ graphics, photography, and an interactive WebGL portal cube.
   illustrated light paths and sampled colors in [Cornell Box Test](cornell-boxes.html).
 - **Metallic knots:** hover near moving balls to reveal local tube cutouts;
   click or tap a knot to reveal all its balls for three seconds.
+- **Gaussian splat experiment:** a local-only preview of a [cactus scan](https://superspl.at/scene/89b4ac95)
+  by [Alfredo M](https://superspl.at/user?id=quinszouls),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), on the transparent paper background.
+  Excluded from normal rotation. Supply the local PLY and open `?scene=gsplat`.
 - **Smooth exploration:** upcoming scene sets preload in the background, with
   mouse and touch controls on desktop and mobile.
 - **Portfolio content:** résumé, photography and social links, and standalone writing.

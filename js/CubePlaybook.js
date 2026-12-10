@@ -2,6 +2,7 @@ import { RandomGeometryScene } from './scenes/RandomGeometryScene.js';
 import { BoxGeometryScene } from './scenes/BoxGeometryScene.js';
 import { CornellBoxScene } from './scenes/CornellBoxScene.js';
 import { TorusKnotScene } from './scenes/TorusKnotScene.js';
+import { GaussianSplatScene } from './scenes/GaussianSplatScene.js';
 import { getCornellVariant } from './scenes/CornellVariants.js';
 
 const CORNELL_STAGE_ORDER = ['cornell-box', 'cornell-box-2', 'cornell-box-3', 'cornell-box-4', 'cornell-box-5'];
@@ -25,7 +26,7 @@ function waitForIdle() {
  */
 class SceneAct {
   constructor(actType, options = {}) {
-    this.actType = actType; // 'initial', 'colorful_geo', 'cornell_box', 'knots'
+    this.actType = actType; // 'initial', 'colorful_geo', 'cornell_box', 'knots', 'gsplat'
 
     // Require a short, fast burst rather than sustained face-to-face browsing.
     this.reveal_count = 6;
@@ -69,6 +70,9 @@ class SceneAct {
       case 'cornell_box':
         return new CornellBoxScene({ size: 5, variant });
 
+      case 'gsplat':
+        return new GaussianSplatScene({ size: 5 });
+
       default:
         return new RandomGeometryScene({ 'size': 5 });
     }
@@ -85,7 +89,7 @@ class CubePlaybook {
     const [sceneType, geometryType, extra] = selection.split('.');
     const validSelection = (sceneType === 'colorful_geo' &&
       (geometryType === undefined || RandomGeometryScene.geometryTypes.includes(geometryType)) &&
-      extra === undefined) || selection === 'cornell_box' || selection === 'knots';
+      extra === undefined) || selection === 'cornell_box' || selection === 'knots' || selection === 'gsplat';
     this.sceneOverride = validSelection ? sceneType : null;
     this.cornellVariantOverride = this.sceneOverride === 'cornell_box' ?
       getCornellVariant(params.get('variant') ?? undefined).id : null;
@@ -119,6 +123,7 @@ class CubePlaybook {
       // Later cycles use random geometry instead of the opening face configuration.
       new SceneAct('colorful_geo')
     ];
+    // Gaussian splats are test-only: explicit URL previews, never normal rotation.
     if (this.sceneOverride) {
       this.schedule = [new SceneAct(this.sceneOverride, {
         geometryType,
@@ -165,9 +170,11 @@ class CubePlaybook {
 
   async prepareActAssets(pool) {
     if (pool.cancelled || this.disposed || pool.assetsReady) return;
-    if (this.schedule[pool.index].actType === 'knots') await TorusKnotScene.preloadAssets();
-    if (this.schedule[pool.index].actType === 'cornell_box') {
-      const assets = pool.assets ??= CornellBoxScene.retainAssets(pool.variant);
+    const actType = this.schedule[pool.index].actType;
+    if (actType === 'knots') await TorusKnotScene.preloadAssets();
+    if (actType === 'cornell_box' || actType === 'gsplat') {
+      const assets = pool.assets ??= actType === 'cornell_box' ?
+        CornellBoxScene.retainAssets(pool.variant) : GaussianSplatScene.retainAssets();
       try {
         await assets.ready;
       } catch (error) {

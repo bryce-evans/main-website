@@ -68,7 +68,7 @@ Paths below are relative to the repository root.
 | Cornell loading, receiver selection, light-path overlays | `js/scenes/CornellBoxScene.js`, `js/scenes/CornellVariants.js`, `js/data/` |
 | Cornell comparison viewer / saved-data inspector | `cornell-boxes.html`, `scripts/generate-cornell-light-paths.html` |
 | Gaussian splat scene, shared scan, renderer lifetime | `js/scenes/GaussianSplatScene.js`, `vendor/spark/2.4.0/` |
-| Butterfly scan and permission/conversion provenance | `images/splats/morpho-didius/`, `images/splats/morpho-didius/provenance.json` |
+| Active cactus test scan and CC BY 4.0 attribution | `images/splats/cactus/scene.ply`, `images/splats/cactus/license.txt` |
 | Generic portal rendering and bundled Three.js | `webgl-portals/src/`, `webgl-portals/modules/three.js/` |
 | Standalone pages | `why-zh.html`, `eulogy-for-a-cat.html`, `mycolor.html`, `css/pages/` |
 | Résumé and its home navigation | `resume/index.html` |
@@ -85,19 +85,24 @@ Paths below are relative to the repository root.
 | `?scene=cornell_box&variant=cornell-box-2` | Cornell candidate; IDs `cornell-box-2` through `cornell-box-5` |
 | `?scene=knots` | Random metallic knots |
 | `?scene=knots&p=3&q=5` | Fixed knot winding |
-| `?scene=gsplat` | Morpho Didius butterfly scan |
+| `?scene=gsplat` | Local cactus test scan (untracked PLY; Spark also supports SPZ) |
 
 Previews pin a scene family instead of advancing stages. Cornell shares one room
 across all six faces; other previews still refresh hidden faces. Unknown scene or
 shape selectors use the normal playbook; an unknown explicit Cornell variant rejects.
 Append `&view=cube` to the Cornell preview for the viewer's cube-only layout.
 
+Gaussian splats are test-only and never enter normal rotation or its preload pools.
+For local testing, copy the authorized cactus PLY to
+`images/splats/cactus/scene.ply`, then open `?scene=gsplat`. The PLY is intentionally
+excluded from Git; its attribution is in the adjacent `license.txt`.
+
 ## Critical behavior contracts
 
 ### Progression and preparation
 
 - Opening colorful geometry advances directly to Cornell, then loops through
-  **Cornell → knots → Gaussian splats → colorful geometry**.
+  **Cornell → knots → colorful geometry**.
 - Advance only after **6 fresh scene reveals within a rolling 1.5 seconds**.
   Waiting and slow rotation never advance. A **5-second cooldown** follows each
   stage change; the reveal window must still qualify when it ends.
@@ -141,6 +146,11 @@ Append `&view=cube` to the Cornell preview for the viewer's cube-only layout.
 - Gaussian splats share the existing Three.js/WebGL renderer. All scan chunks
   must decode and finish renderer preparation before readiness. Preserve the
   full scan and source provenance; permission to rehost is not a public license.
+  Their empty background must reveal the actual page paper. Portal and debug
+  composites preserve premultiplied alpha across color-space conversion without
+  blending through to hidden cube faces; opaque scene backgrounds stay opaque.
+  Fit scan bounds once when loading, never while orbiting. The cactus PLY is a
+  local test input, not a deployed asset.
 
 ## Cornell asset workflow
 
