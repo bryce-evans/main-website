@@ -127,13 +127,14 @@
     <div id="tabs" role="tablist" aria-label="Cornell box candidates"></div>
     <section id="candidate" role="tabpanel" tabindex="0">
       <div class="toolbar" aria-label="Comparison view">
-        <button id="front" type="button" aria-pressed="true">Blender front</button>
+        <button id="front" type="button" aria-pressed="false">Blender front</button>
         <button id="angled" type="button" aria-pressed="false">Blender side</button>
-        <button id="live" type="button" aria-pressed="false">Interactive</button>
+        <button id="live" type="button" aria-pressed="true">Interactive</button>
       </div>
+      <p id="comparison-note" hidden></p>
       <div class="visual">
-        <img id="render" alt="" width="1024" height="768">
-        <iframe id="portal" title="Interactive Cornell portal preview" hidden></iframe>
+        <img id="render" alt="" width="1024" height="768" hidden>
+        <iframe id="portal" title="Interactive Cornell portal preview"></iframe>
       </div>
     </section>
   </main>
@@ -142,15 +143,15 @@
 
     const element = id => document.getElementById(id);
     const tabs = element('tabs');
+    const boxLabel = variant => `Box ${variant.id === 'cornell-box' ? '1' : variant.id.replace('cornell-box-', '')}`;
     let selected = 0;
-    let view = 'front';
     const buttons = CORNELL_VARIANTS.map((variant, index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.id = `tab-${variant.id}`;
       button.setAttribute('role', 'tab');
       button.setAttribute('aria-controls', 'candidate');
-      button.textContent = `Box ${index + 1}`;
+      button.textContent = boxLabel(variant);
       button.addEventListener('click', () => select(index));
       button.addEventListener('keydown', event => {
         const offsets = { ArrowRight: 1, ArrowLeft: -1, Home: -index, End: CORNELL_VARIANTS.length - 1 - index };
@@ -164,32 +165,33 @@
       return button;
     });
 
-    function showView(next) {
-      view = next;
+    function showView(view) {
       const variant = CORNELL_VARIANTS[selected];
       const live = view === 'live';
       for (const name of ['front', 'angled', 'live']) element(name).setAttribute('aria-pressed', String(view === name));
       element('render').hidden = live;
       element('portal').hidden = !live;
       if (live) {
-        element('portal').src = `/?scene=cornell_box&variant=${variant.id}&view=cube`;
+        element('portal').src = `/?scene=cornell-box&variant=${variant.id}&view=cube`;
       } else {
         element('portal').removeAttribute('src');
         element('render').src = `images/cornell/${variant.id}-${view}.jpg`;
-        element('render').alt = `Box ${selected + 1}, Blender ${view === 'front' ? 'front' : 'side'}`;
+        element('render').alt = `${boxLabel(variant)}, Blender ${view === 'front' ? 'front' : 'side'}`;
       }
     }
 
     function select(index) {
       selected = index;
       const variant = CORNELL_VARIANTS[index];
+      element('comparison-note').textContent = variant.comparisonNote || '';
+      element('comparison-note').hidden = !variant.comparisonNote;
       buttons.forEach((button, buttonIndex) => {
         button.setAttribute('aria-selected', String(buttonIndex === index));
         button.tabIndex = buttonIndex === index ? 0 : -1;
       });
       element('candidate').setAttribute('aria-labelledby', buttons[index].id);
       history.replaceState(null, '', `#${variant.id}`);
-      showView(view);
+      showView('live');
     }
     for (const name of ['front', 'angled', 'live']) element(name).addEventListener('click', () => showView(name));
     const initial = CORNELL_VARIANTS.findIndex(variant => variant.id === location.hash.slice(1));

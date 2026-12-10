@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../webgl-portals/modules/three.js/examples/jsm/controls/OrbitControls.js';
+import { FullScreenQuad } from '../webgl-portals/modules/three.js/examples/jsm/postprocessing/Pass.js';
 import { CubePortalLayout } from '../webgl-portals/src/layouts/CubePortalLayout.js';
 import { renderPortals } from '../webgl-portals/src/PortalRenderer.js';
 import { PortalHoverManager } from './interactions/PortalHoverManager.js';
@@ -28,11 +29,12 @@ class MainPortalCube {
     target = target || document.body;
     const width = target.offsetWidth;
     const height = target.offsetHeight;
-    this.playbook = new CubePlaybook(new URLSearchParams(window.location.search));
-    this.cornellDemo = this.playbook.sceneOverride === 'cornell_box';
+    const params = new URLSearchParams(window.location.search);
+    this.playbook = new CubePlaybook(params);
+    this.cornellDemo = this.playbook.sceneOverride === 'cornell-box';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setClearColor(0xffffff, 0);
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -66,7 +68,12 @@ class MainPortalCube {
 
     // Compensate for initial turn
     camera.position.set(8.6, 5.3, 12.2);
-    if (this.cornellDemo) camera.position.set(1.5, 1, 18);
+    // Comparison views favor the rotated opening, with the left wall and
+    // ceiling visible. Standalone Cornell previews retain their existing angle.
+    if (this.cornellDemo) {
+      if (params.get('view') === 'cube') camera.position.set(18, 5.2, 7);
+      else camera.position.set(8, 5.2, 16);
+    }
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 
@@ -157,7 +164,7 @@ class MainPortalCube {
       await this.playbook.initialize(
         scenes => this.prepareInitialScenes(scenes),
         (scene, side, isCurrent) => this.prepareScene(scene,
-          this.portal.children[side].material.buffer_texture, isCurrent),
+          this.portal.children[side].material.getRenderTarget(scene), isCurrent),
         (error, actType) => {
           target.dataset.sceneError = `Could not prepare ${actType}: ${error.message}`;
           target.dispatchEvent(new CustomEvent('cube-scene-error', { detail: { error, actType } }));
@@ -243,6 +250,8 @@ class MainPortalCube {
     try {
       await waitForPreparationFrame();
       if (!isCurrent()) return;
+      await scene.prepareRenderer?.(renderer, this.camera, target);
+      if (!isCurrent()) return;
       const previous = renderer.getRenderTarget();
       let compiled;
       try {
@@ -266,6 +275,31 @@ class MainPortalCube {
       // Hidden interaction variants never leak into an installed scene.
       restoreWarmup?.();
     }
+  }
+
+  renderDebugScene(index) {
+    const scene = this.portal.scenes[index];
+    const renderer = this.renderer;
+    if (this.portal.children[index].material.buffer_texture.samples > 0) {
+      renderer.render(scene, this.camera);
+      return;
+    }
+    // The canvas context retains native AA for every other scene. Composite the
+    // scene's own non-MSAA target instead of drawing it into that context.
+    const target = this.portal.children[index].material.buffer_texture;
+    // Use the same alpha/color-space composite as the actual portal surface.
+    const material = this.portal.children[index].material;
+    this.debugQuad ??= new FullScreenQuad(material);
+    this.debugQuad.material = material;
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(target);
+      renderer.render(scene, this.camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+    material.map = target.texture;
+    this.debugQuad.render(renderer);
   }
 
   render() {
@@ -335,7 +369,7 @@ class MainPortalCube {
       self.hoverManager.update();
 
       if (self.debug_mode && self.debug_scene_index >= 0 && self.debug_scene_index < 6) {
-        renderer.render(portal.scenes[self.debug_scene_index], camera);
+        self.renderDebugScene(self.debug_scene_index);
       } else {
         renderPortals(scene, camera, renderer);
         renderer.render(scene, camera);

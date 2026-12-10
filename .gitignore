@@ -5,4 +5,5 @@ __pycache__/
 /blender/**/*.blend[0-9]*
 /blender/**/*.png
 /blender/**/*.exr
+/images/splats/cactus/scene.ply
 

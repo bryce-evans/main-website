@@ -9,14 +9,17 @@ const CORNELL_VARIANTS = Object.freeze([
   ...[
     ['cornell-box-2', 'Floating glass sphere and tall box'],
     ['cornell-box-3', 'Yellow cube and tall box'],
+    ['cornell-box-3b', 'Subsurface yellow cube and ivory block'],
     ['cornell-box-4', 'Glossy floor, blue sphere and cube'],
     ['cornell-box-5', 'Mirror and glass spheres']
   ].map(([id, title]) => Object.freeze({
     id,
     title,
     modelUrl: new URL(`../../images/cornell/${id}.glb`, import.meta.url).href,
-    dataUrl: new URL(`../data/${id}-paths.json`, import.meta.url).href,
-    environmentUrl: new URL(`../../images/cornell/${id}-environment.exr`, import.meta.url).href
+    dataUrl: id === 'cornell-box-3b' ? null : new URL(`../data/${id}-paths.json`, import.meta.url).href,
+    environmentUrl: id === 'cornell-box-3b' ? null : new URL(`../../images/cornell/${id}-environment.exr`, import.meta.url).href,
+    comparisonNote: id === 'cornell-box-3b' ?
+      'Cycles random-walk subsurface scattering in both blocks. Browser: baked scattered illumination on opaque 3D geometry, not real-time SSS. Static lighting; no sampled-path overlay.' : ''
   }))
 ]);
 

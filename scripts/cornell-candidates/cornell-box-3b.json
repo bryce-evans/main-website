@@ -1,0 +1,66 @@
+{
+  "id": "cornell-box-3b",
+  "title": "Subsurface yellow cube and ivory block",
+  "reference": "https://graphics.stanford.edu/~henrik/images/imgs/cornellbox.jpg",
+  "description": "Subsurface study based on box 3 and the supplied Cornell reference: unchanged room, blocks, camera and emitter, with random-walk scattering inside both solid blocks.",
+  "seed": 7320,
+  "reflectionProbe": false,
+  "walls": {
+    "left": [0.67, 0.018, 0.014],
+    "right": [0.025, 0.15, 0.55],
+    "back": [0.60, 0.56, 0.56],
+    "floor": [0.50, 0.47, 0.44],
+    "ceiling": [0.60, 0.56, 0.56]
+  },
+  "floorRoughness": 1,
+  "light": {
+    "size": [1.8, 1.5],
+    "center": [0, -0.5, 9.98],
+    "radiance": 40
+  },
+  "objects": [
+    {
+      "name": "Short yellow cube",
+      "shape": "box",
+      "location": [-2.45, 0.55, 1.75],
+      "dimensions": [3.5, 3.5, 3.5],
+      "rotation": 0.015,
+      "material": {
+        "kind": "subsurface",
+        "color": [0.72, 0.60, 0.012],
+        "roughness": 1,
+        "ior": 1.4,
+        "subsurfaceScale": 0.35,
+        "subsurfaceRadius": [1, 0.55, 0.25]
+      }
+    },
+    {
+      "name": "Tall neutral box",
+      "shape": "box",
+      "location": [2.05, 1.4, 3.45],
+      "dimensions": [3.4, 3.4, 6.9],
+      "rotation": -0.7,
+      "material": {
+        "kind": "subsurface",
+        "color": [0.62, 0.53, 0.40],
+        "roughness": 1,
+        "ior": 1.4,
+        "subsurfaceScale": 0.65,
+        "subsurfaceRadius": [1, 0.55, 0.30]
+      }
+    }
+  ],
+  "camera": {
+    "location": [0, -18.8, 5.15],
+    "target": [0, 0, 4.6],
+    "lens": 39
+  },
+  "notes": [
+    "Derived from cornell-box-3.json; all geometry, wall reflectances, lighting and camera parameters are preserved. The tall block is lightened to an ivory scattering material.",
+    "The supplied image guides composition, not measured scattering coefficients. Radius and scale are artistic estimates in the room's Blender units (room width 10).",
+    "Both blocks use a rough Cycles random-walk BSSRDF on closed solids, not alpha blending, thin-sheet transmission or a surface blur.",
+    "The browser uses a Cycles combined illumination bake, including scattered exit radiance and indirect room lighting, exported as opaque unlit materials with the same AgX display transform as the references.",
+    "This static-lighting approximation supports orbiting the full geometry, not dynamic relighting or real-time volumetric transport. No specular coat is authored; emitter bloom is not simulated.",
+    "Preview-only: excluded from the normal 1-5 cycle. No sampled-path overlay: the independent surface tracer does not support BSSRDF transport, and box 3 paths would misrepresent this scene."
+  ]
+}
