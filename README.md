@@ -37,9 +37,9 @@ graphics, photography, and an interactive WebGL portal cube.
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), on the transparent paper background.
   Excluded from normal rotation. Supply the local PLY and open `?scene=gsplat`.
 - **Smooth exploration:** the opening cube fades in over 300 ms once its first
-  rendered frame is ready, before future-stage downloads.
-  The next scene set then preloads in the background, with mouse and touch controls
-  on desktop and mobile.
+  rendered frame is ready. Next-stage downloads start immediately, but spare-scene
+  construction and GPU warm-up wait until the intro ends or user orbit interrupts it.
+  Preparation uses the main thread and shared WebGL context, not a Web Worker.
 - **Portfolio content:** résumé, photography and social links, and standalone writing.
 
 ## Contents
