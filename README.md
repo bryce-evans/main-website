@@ -8,7 +8,8 @@ graphics, photography, and an interactive WebGL portal cube.
 - **Interactive cube:** drag to explore; reveal 6 new side scenes within 1.5 seconds
   to advance through colorful geometry, Cornell rooms, and metallic knots.
 - **Playful geometry:** bouncing cubes, falling cone faces, spiking polyhedra,
-  and rippling toruses respond to the pointer.
+  and rippling toruses respond to the pointer. A subtle rear fill keeps their
+  back faces readable while preserving the stronger front lighting.
 - **Cornell rooms:** one complete room per visit, cycling through boxes 1–5.
   Only the next room preloads; retired rooms release their assets. Hover to explore
   illustrated light paths and sampled colors in [Cornell Box Test](cornell-boxes.html).
