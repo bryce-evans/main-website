@@ -28,6 +28,10 @@ $(document).ready(() => {
       const cube = new MainPortalCube(target);
       // Intentional console debugging entry point; page layout does not use it.
       window.cube_scene = cube;
+      // History restores otherwise resume the old cube without a new visit.
+      window.addEventListener('pageshow', event => {
+        if (event.persisted && !cube.playbook.sceneOverride) window.location.reload();
+      });
       await cube.ready;
       cube.render();
       $('#cube-canvas').animate({ opacity: '1' }, 1000);

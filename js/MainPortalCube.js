@@ -29,8 +29,7 @@ class MainPortalCube {
     target = target || document.body;
     const width = target.offsetWidth;
     const height = target.offsetHeight;
-    const params = new URLSearchParams(window.location.search);
-    this.playbook = new CubePlaybook(params);
+    this.playbook = new CubePlaybook(new URLSearchParams(window.location.search));
     this.cornellDemo = this.playbook.sceneOverride === 'cornell-box';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -68,12 +67,9 @@ class MainPortalCube {
 
     // Compensate for initial turn
     camera.position.set(8.6, 5.3, 12.2);
-    // Comparison views favor the rotated opening, with the left wall and
-    // ceiling visible. Standalone Cornell previews retain their existing angle.
-    if (this.cornellDemo) {
-      if (params.get('view') === 'cube') camera.position.set(18, 5.2, 7);
-      else camera.position.set(8, 5.2, 16);
-    }
+    // Cornell previews skip the intro: the rotated opening is on the right,
+    // with the left wall and ceiling also visible.
+    if (this.cornellDemo) camera.position.set(8, 5.2, 16);
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 
@@ -384,6 +380,10 @@ class MainPortalCube {
       if (start_time === null) {
         start_time = time_ms;
         renderer.domElement.style.opacity = '';
+        // Let this frame paint before downloading the next stage. Its cooldown
+        // starts at publication, not at page load or completion of future pools.
+        const displayedAt = performance.now();
+        setTimeout(() => self.playbook.start(displayedAt), 0);
       }
       requestAnimationFrame(render_loop);
     }
