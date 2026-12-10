@@ -22,51 +22,41 @@
       text-align: center;
     }
 
-    #notfound {
-      display: none;
-    }
-
     .message {
-      width: 100%;
+      position: relative;
+      width: min(100%, 480px);
     }
 
-    .ripped-cube {
-      position: relative;
-      width: min(100%, 560px, 55vh);
-      aspect-ratio: 970 / 680;
+    .cube-stage {
+      width: min(100%, 480px, 65vh);
+      aspect-ratio: 4 / 3;
       margin: 0 auto 1rem;
     }
 
-    .cube-shell {
+    .broken-cube {
       position: absolute;
       top: 0;
-      left: 0;
-      width: 62%;
-      aspect-ratio: 838 / 845;
+      left: calc(50% - 60px);
+      width: min(800px, calc(100vw - 48px));
+      height: 100%;
+      transform: translateX(-50%);
+      pointer-events: none;
     }
 
-    .cube-shell::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: repeating-conic-gradient(#bbb 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
-      /* Keep the alpha grid behind the shell, never on the surrounding paper. */
-      clip-path: polygon(4% 17%, 58% 4%, 96% 22%, 96% 83%, 42% 96%, 4% 79%);
-    }
-
-    .cube-shell img {
+    .error-copy {
       position: relative;
+      z-index: 1;
+      display: grid;
+      gap: 1rem;
+      width: 400px;
+      text-align: left;
+      margin: 0 auto;
+    }
+
+    .broken-cube canvas {
       display: block;
       width: 100%;
-      height: auto;
-    }
-
-    .cube-piece {
-      position: absolute;
-      right: 0;
-      bottom: 0;
-      width: 44%;
-      height: auto;
+      height: 100%;
     }
 
     .message h1 {
@@ -74,8 +64,8 @@
       margin: 0;
     }
 
-    .message p {
-      margin: 1rem 0;
+    .error-copy p {
+      margin: 0;
     }
 
     .message a:focus-visible {
@@ -92,6 +82,11 @@
     }
 
   </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "/webgl-portals/modules/three.js/build/three.module.js"
+    } }
+  </script>
 </head>
 
 <body class="error-page">
@@ -99,52 +94,47 @@
     <div class="message" id="loading">
       <p class="subtitle">Loading...</p>
     </div>
-    <div class="message" id="notfound">
-      <div class="ripped-cube" role="img" aria-label="A colorful cube with its center torn out, revealing a checkerboard hole, and the torn piece beside it.">
-        <div class="cube-shell">
-          <img src="/images/cube-ripped.png" width="838" height="845" alt="">
-        </div>
-        <img class="cube-piece" src="/images/cube-ripped-2.png" width="597" height="620" alt="">
+    <div class="message" id="notfound" hidden>
+      <div class="cube-stage" aria-hidden="true"></div>
+      <div class="broken-cube" role="img" aria-label="An empty portal cube. Its colorful inner cube is knocked to the right, falls to an invisible floor beside the Home link, then bounces and rolls to rest.">
       </div>
-      <h1>404</h1>
-      <p class="subtitle">Page not found</p>
-      <p><a href="/">Return home</a></p>
+      <div class="error-copy">
+        <h1>404</h1>
+        <p class="subtitle">Page not found</p>
+        <p><a id="home-link" href="/">Return home</a></p>
+      </div>
     </div>
   </main>
   <div class="section footer striped blue diagonal-top-only" aria-hidden="true"></div>
-  <script>
-    // Try to load the page with .html extension
-    (function() {
-      const path = window.location.pathname;
+  <script type="module">
+    function showNotFound() {
+      document.getElementById('loading').hidden = true;
+      document.getElementById('notfound').hidden = false;
+      import('/js/BrokenCube.js')
+        .then(({ mountBrokenCube }) => mountBrokenCube(
+          document.querySelector('.broken-cube'),
+          document.querySelector('.cube-stage'),
+          document.getElementById('home-link')
+        ))
+        .catch(error => {
+          document.querySelector('.broken-cube').hidden = true;
+          console.error('Could not render the broken cube:', error);
+        });
+    }
 
-      // If the path doesn't end with .html and doesn't have a file extension
-      if (!path.endsWith('.html') && !path.match(/\.\w+$/)) {
-        // Try adding .html
-        const htmlPath = path.endsWith('/') ? path + 'index.html' : path + '.html';
-
-        // Test if the file exists
-        fetch(htmlPath, { method: 'HEAD' })
-          .then(response => {
-            if (response.ok) {
-              // File exists, redirect to it
-              window.location.replace(htmlPath);
-            } else {
-              // Show 404 message
-              document.getElementById('loading').style.display = 'none';
-              document.getElementById('notfound').style.display = 'block';
-            }
-          })
-          .catch(() => {
-            // Show 404 message
-            document.getElementById('loading').style.display = 'none';
-            document.getElementById('notfound').style.display = 'block';
-          });
-      } else {
-        // Show 404 message
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('notfound').style.display = 'block';
-      }
-    })();
+    // Keep clean page aliases working before loading the error artwork.
+    const path = window.location.pathname;
+    if (!path.endsWith('.html') && !path.match(/\.\w+$/)) {
+      const htmlPath = path.endsWith('/') ? path + 'index.html' : path + '.html';
+      fetch(htmlPath, { method: 'HEAD' })
+        .then(response => {
+          if (response.ok) window.location.replace(htmlPath);
+          else showNotFound();
+        })
+        .catch(showNotFound);
+    } else {
+      showNotFound();
+    }
 
   </script>
 </body>

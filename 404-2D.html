@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Page not found | Bryce Evans</title>
+  <link rel="icon" href="/images/favicon.ico">
+  <link rel="stylesheet" href="/css/base.css">
+  <style>
+    .error-page {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      min-height: 100vh;
+      min-height: 100svh;
+    }
+
+    main {
+      display: grid;
+      place-items: center;
+      padding: 2rem 24px;
+      text-align: center;
+    }
+
+    #notfound {
+      display: none;
+    }
+
+    .message {
+      width: 100%;
+    }
+
+    .ripped-cube {
+      position: relative;
+      width: min(100%, 560px, 55vh);
+      aspect-ratio: 970 / 680;
+      margin: 0 auto 1rem;
+    }
+
+    .cube-shell {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 62%;
+      aspect-ratio: 838 / 845;
+    }
+
+    .cube-shell::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-conic-gradient(#bbb 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
+      /* Keep the alpha grid behind the shell, never on the surrounding paper. */
+      clip-path: polygon(4% 17%, 58% 4%, 96% 22%, 96% 83%, 42% 96%, 4% 79%);
+    }
+
+    .cube-shell img {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .cube-piece {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 44%;
+      height: auto;
+    }
+
+    .message h1 {
+      font-size: clamp(48px, 8vw, 72px);
+      margin: 0;
+    }
+
+    .message p {
+      margin: 1rem 0;
+    }
+
+    .message a:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 5px;
+    }
+
+    .error-page .footer {
+      position: relative;
+      min-height: 0;
+      height: calc(var(--clip-padding) * 2 + 4rem);
+      margin: 0;
+      padding: 0;
+    }
+
+  </style>
+</head>
+
+<body class="error-page">
+  <main>
+    <div class="message" id="loading">
+      <p class="subtitle">Loading...</p>
+    </div>
+    <div class="message" id="notfound">
+      <div class="ripped-cube" role="img" aria-label="A colorful cube with its center torn out, revealing a checkerboard hole, and the torn piece beside it.">
+        <div class="cube-shell">
+          <img src="/images/cube-ripped.png" width="838" height="845" alt="">
+        </div>
+        <img class="cube-piece" src="/images/cube-ripped-2.png" width="597" height="620" alt="">
+      </div>
+      <h1>404</h1>
+      <p class="subtitle">Page not found</p>
+      <p><a href="/">Return home</a></p>
+    </div>
+  </main>
+  <div class="section footer striped blue diagonal-top-only" aria-hidden="true"></div>
+  <script>
+    // Try to load the page with .html extension
+    (function() {
+      const path = window.location.pathname;
+
+      // If the path doesn't end with .html and doesn't have a file extension
+      if (!path.endsWith('.html') && !path.match(/\.\w+$/)) {
+        // Try adding .html
+        const htmlPath = path.endsWith('/') ? path + 'index.html' : path + '.html';
+
+        // Test if the file exists
+        fetch(htmlPath, { method: 'HEAD' })
+          .then(response => {
+            if (response.ok) {
+              // File exists, redirect to it
+              window.location.replace(htmlPath);
+            } else {
+              // Show 404 message
+              document.getElementById('loading').style.display = 'none';
+              document.getElementById('notfound').style.display = 'block';
+            }
+          })
+          .catch(() => {
+            // Show 404 message
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('notfound').style.display = 'block';
+          });
+      } else {
+        // Show 404 message
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('notfound').style.display = 'block';
+      }
+    })();
+
+  </script>
+</body>
+
+</html>

@@ -41,6 +41,18 @@ graphics, photography, and an interactive WebGL portal cube.
   construction and GPU warm-up wait until the intro ends or user orbit interrupts it.
   Preparation uses the main thread and shared WebGL context, not a Web Worker.
 - **Portfolio content:** résumé, photography and social links, and standalone writing.
+- **Broken-link cube:** [404.html](404.html) keeps the opening's
+  three lit rooms empty while a detached cube drops quickly, makes softer rebounds,
+  and rolls to rest beside the Home link with a short rightward runout.
+  The 400px text group is left-aligned;
+  the wider artwork canvas sits 60px left of center to bring the landing cube closer.
+  Six unlit textures preserve its original lighting and portal color boundaries.
+  Motion is an offline Bullet/Ammo bake,
+  sampled at 120 Hz; the page only interpolates saved poses, with no live physics.
+  Rebuild with `node scripts/bake-broken-cube.cjs`. Reduced motion shows the final
+  pose. The original PNG-based artwork is preserved in `404-2D.html`.
+  The previous motion is preserved unchanged in `js/data/broken-cube-motion-previous.json`.
+  Copy it over `js/data/broken-cube-motion.json` to restore that animation without rebaking.
 
 ## Contents
 
@@ -48,6 +60,8 @@ graphics, photography, and an interactive WebGL portal cube.
 - `images/`, `icons/`, `fonts/` — visual assets.
 - `blender/cornell/` — editable Cornell Blender sources with packed textures.
 - `why-zh.html`, `eulogy-for-a-cat.html`, `mycolor.html` — standalone pages.
+- `404.html`, `js/BrokenCube.js`, `js/data/broken-cube-motion.json` — animated missing-page artwork and clean-URL fallback.
+- `404-2D.html` — archived PNG-based missing-page artwork.
 - `resume/` — independent résumé site; Git submodule.
 - `webgl-portals/` — Three.js portal framework and runtime dependencies; Git submodule.
 - `docs/planning.md` — unpublished content ideas.
