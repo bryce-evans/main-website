@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { configureSceneRendering } from '../SceneRenderConfig.js';
 
 class EncoderDecoderScene extends THREE.Scene {
   constructor(options = {}) {
     super(options);
+    configureSceneRendering(this);
     // Size of dummy objects
     this.size = options.size || 1;
 

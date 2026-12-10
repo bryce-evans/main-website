@@ -34,14 +34,13 @@ $(document).ready(() => {
       });
       await cube.ready;
       cube.render();
-      $('#cube-canvas').animate({ opacity: '1' }, 1000);
     } catch (error) {
       console.error('Could not start portal cube:', error);
       target.setAttribute('aria-busy', 'false');
       target.querySelector('canvas')?.remove();
       const message = document.createElement('p');
       message.setAttribute('role', 'status');
-      message.textContent = 'The interactive cube could not load. Reload the page to try again.';
+      message.textContent = 'Cube failed to load. Reload the page to try again.';
       target.appendChild(message);
       target.style.opacity = '1';
     }

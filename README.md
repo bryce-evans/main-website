@@ -27,13 +27,17 @@ graphics, photography, and an interactive WebGL portal cube.
 - **Cornell rooms:** one complete room per visit, cycling through boxes 1–5.
   Only the next room preloads; retired rooms release their assets. Hover to explore
   illustrated light paths and sampled colors in [Cornell Box Test](cornell-boxes.html).
+  Click to lock the receiver's paths across all room faces while orbiting, even
+  behind the closed walls; click again or move the mouse off the cube to unlock.
+  Touch taps also pin paths while orbiting.
 - **Metallic knots:** hover near moving balls to reveal local tube cutouts;
   click or tap a knot to reveal all its balls for three seconds.
 - **Gaussian splat experiment:** a local-only preview of a [cactus scan](https://superspl.at/scene/89b4ac95)
   by [Alfredo M](https://superspl.at/user?id=quinszouls),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), on the transparent paper background.
   Excluded from normal rotation. Supply the local PLY and open `?scene=gsplat`.
-- **Smooth exploration:** the opening cube displays before future-stage downloads.
+- **Smooth exploration:** the opening cube fades in over 300 ms once its first
+  rendered frame is ready, before future-stage downloads.
   The next scene set then preloads in the background, with mouse and touch controls
   on desktop and mobile.
 - **Portfolio content:** résumé, photography and social links, and standalone writing.

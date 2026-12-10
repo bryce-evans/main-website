@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { configureSceneRendering } from '../SceneRenderConfig.js';
+import { SplatSculpt } from '../interactions/SplatSculpt.js';
 
 const SOURCE_URL = '../../images/splats/cactus/scene.ply';
 const renderConfig = Object.freeze({
@@ -17,6 +18,7 @@ function discardAssets(asset) {
     spark.dispose();
   }
   asset.renderers.clear();
+  asset.sculpt?.dispose();
   for (const mesh of asset.splats.children) mesh.dispose();
   asset.splats.clear();
   asset.splats.removeFromParent();
@@ -29,13 +31,14 @@ function createAssets() {
     splats: new THREE.Group(),
     renderers: new Map(),
     SparkRenderer: null,
+    sculpt: null,
     scale: null,
     ready: null
   };
   // PLY capture coordinates use Y-down/Z-forward; keep the cactus upright.
   asset.splats.rotation.x = Math.PI;
   // Load the renderer only when this family enters the preparation window.
-  asset.ready = import('../../vendor/spark/2.4.0/spark.module.js').then(async ({ SplatMesh, SparkRenderer }) => {
+  asset.ready = import('../../vendor/spark/2.4.0/spark.module.js').then(async ({ SplatMesh, SparkRenderer, dyno }) => {
     if (asset.discarded) return;
     asset.SparkRenderer = SparkRenderer;
     const mesh = new SplatMesh({
@@ -54,6 +57,7 @@ function createAssets() {
       const extent = bounds.getSize(new THREE.Vector3());
       mesh.position.copy(bounds.getCenter(new THREE.Vector3())).negate();
       asset.scale = 1.6 / Math.max(extent.x, extent.y, extent.z);
+      asset.sculpt = new SplatSculpt(mesh, bounds, dyno);
       asset.splats.add(mesh);
     } catch (error) {
       mesh.dispose();
@@ -100,7 +104,7 @@ class GaussianSplatScene extends THREE.Scene {
     let spark = asset.renderers.get(renderer);
     if (!spark) {
       spark = new asset.SparkRenderer({ renderer, sortRadial: false, enableLod: false });
-      // Splats have no shape-hover interaction; avoid scanning the whole capture.
+      // The brush picks perturbed centers, never raycasts the authored capture.
       spark.raycast = () => {};
       asset.renderers.set(renderer, spark);
     }
@@ -122,6 +126,15 @@ class GaussianSplatScene extends THREE.Scene {
 
   onBeforeRender(renderer) {
     if (this.isReady && !this.disposed) this.attachRenderer(renderer);
+  }
+
+  updatePointerHover(pointer, camera) {
+    if (!this.isReady || this.disposed) return;
+    this.lease.asset.sculpt.brush(pointer, camera);
+  }
+
+  clearPointerHover() {
+    this.lease?.asset.sculpt?.clearPointer();
   }
 
   dispose() {

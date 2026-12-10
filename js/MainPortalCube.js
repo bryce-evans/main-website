@@ -341,6 +341,8 @@ class MainPortalCube {
     const distance = Math.sqrt(camera.position.x * camera.position.x + camera.position.z * camera.position.z);
     let start_time = null;
     let intro_complete = this.cornellDemo;
+    let finishIntro;
+    const introFinished = new Promise(resolve => { finishIntro = resolve; });
 
     function render_loop(time_ms) {
       self.controls.update();
@@ -362,9 +364,11 @@ class MainPortalCube {
       // Track every hidden-face transition, including during rapid user rotations.
       if (intro_complete && !self.cornellDemo) self.swapScenes();
 
+      const debugScene = self.debug_mode && self.debug_scene_index >= 0 && self.debug_scene_index < 6;
+      self.hoverManager.pointerScene = debugScene ? portal.scenes[self.debug_scene_index] : null;
       self.hoverManager.update();
 
-      if (self.debug_mode && self.debug_scene_index >= 0 && self.debug_scene_index < 6) {
+      if (debugScene) {
         self.renderDebugScene(self.debug_scene_index);
       } else {
         renderPortals(scene, camera, renderer);
@@ -383,7 +387,11 @@ class MainPortalCube {
         // Let this frame paint before downloading the next stage. Its cooldown
         // starts at publication, not at page load or completion of future pools.
         const displayedAt = performance.now();
-        setTimeout(() => self.playbook.start(displayedAt), 0);
+        setTimeout(() => self.playbook.start(displayedAt, introFinished), 0);
+      }
+      if (intro_complete && finishIntro) {
+        finishIntro();
+        finishIntro = null;
       }
       requestAnimationFrame(render_loop);
     }

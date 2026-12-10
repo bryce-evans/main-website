@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { RandomGeometryScene as GeometryScene } from '../../webgl-portals/examples/js/utils/RandomGeometryScene.js';
 import { JiggleHoverBehavior } from '../interactions/JiggleHoverBehavior.js';
 import { ProceduralSceneResources } from './ProceduralSceneResources.js';
+import { configureSceneRendering } from '../SceneRenderConfig.js';
 
 // Reuse the library's geometry; interaction policy belongs to the website.
 class RandomGeometryScene extends GeometryScene {
   constructor(options = {}) {
     super(options);
+    configureSceneRendering(this);
     // Rear fill lifts the unlit faces without flattening the front key light.
     const rearFill = new THREE.PointLight(0xffffff, 200);
     rearFill.position.set(-15, 3, -10);

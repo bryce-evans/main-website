@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { JiggleHoverBehavior } from '../interactions/JiggleHoverBehavior.js';
 import { ProceduralSceneResources } from './ProceduralSceneResources.js';
+import { configureSceneRendering } from '../SceneRenderConfig.js';
 
 class BoxGeometryScene extends THREE.Scene {
   constructor(options = {}) {
     super(options);
+    configureSceneRendering(this);
     // Size of dummy objects
     this.size = options.size || 1;
     this.room_hue = options.room_hue || 0;

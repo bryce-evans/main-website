@@ -104,8 +104,8 @@ class CubePlaybook {
       extra === undefined) || selection === 'cornell-box' || selection === 'knots' || selection === 'gsplat';
     this.sceneOverride = validSelection ? sceneType : null;
     this.cornellVariantOverride = this.sceneOverride === 'cornell-box' ?
-      getCornellVariant(cornellNumber ? CORNELL_STAGE_ORDER[Number(cornellNumber) - 1] :
-        params.get('variant') ?? undefined).id : null;
+      getCornellVariant(cornellNumber === '3b' ? 'cornell-box-3b' :
+        cornellNumber ? CORNELL_STAGE_ORDER[Number(cornellNumber) - 1] : params.get('variant') ?? undefined).id : null;
 
     let knotParameters;
     if (this.sceneOverride === 'knots' && (params.has('p') || params.has('q'))) {
@@ -237,9 +237,10 @@ class CubePlaybook {
   }
 
   // Called after the first displayed frame, not merely after GPU preparation.
-  start(now = performance.now()) {
+  start(now = performance.now(), preparationReady = null) {
     if (this.preparationStarted || this.disposed) return;
     this.preparationStarted = true;
+    this.preparationReady = preparationReady;
     this.stageCooldownUntil = now + 5000;
     this.rememberDisplayedStage();
     this.createNextAct();
@@ -319,7 +320,7 @@ class CubePlaybook {
   schedulePreparation() {
     if (!this.preparationStarted || this.disposed) return;
     if (this.preparationTask) return this.preparationTask;
-    // The worker handles individual failures; this final handler also contains
+    // The preparation loop handles individual failures; this final handler also contains
     // unexpected scheduler errors instead of creating an unhandled rejection.
     this.preparationTask = this.replenishScenes().catch(error => {
       this.currentPool.error = error;
@@ -331,6 +332,9 @@ class CubePlaybook {
   }
 
   async replenishScenes() {
+    // Downloads may overlap the intro, but scene construction and GPU uploads
+    // share its main thread/context and must wait for the animation to finish.
+    await this.preparationReady;
     while (!this.disposed) {
       // Round-robin six current spares and six scenes for the next stage only.
       const pools = [this.currentPool, this.nextAct];

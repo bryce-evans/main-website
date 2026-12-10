@@ -5,6 +5,25 @@ import { Line2 } from '../../webgl-portals/modules/three.js/examples/jsm/lines/L
 import { LineGeometry } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineMaterial.js';
 import { getCornellVariant } from './CornellVariants.js';
+import { configureSceneRendering, DEFAULT_RENDER_CONFIG } from '../SceneRenderConfig.js';
+
+const reflectiveRenderConfig = Object.freeze({
+  desktop: DEFAULT_RENDER_CONFIG.desktop,
+  mobile: Object.freeze({ resolution: 512, antialias: false })
+});
+const sphereRenderConfig = Object.freeze({
+  desktop: DEFAULT_RENDER_CONFIG.desktop,
+  mobile: Object.freeze({
+    ...reflectiveRenderConfig.mobile,
+    sphereSegments: 32,
+    sphereRings: 16
+  })
+});
+const mobileSphereSurfaces = new Set([
+  'Floating glass sphere',
+  'Rear left mirror sphere',
+  'Forward right glass sphere'
+]);
 
 const cornellAssets = new Map();
 const roomRotationY = Math.PI / 2;
@@ -152,13 +171,18 @@ class CornellBoxScene extends THREE.Scene {
   constructor(options = {}) {
     super(options);
     this.size = options.size || 5;
-    this.variant = getCornellVariant(options.variant).id;
+    const variant = getCornellVariant(options.variant);
+    this.variant = variant.id;
+    configureSceneRendering(this, this.variant === 'cornell-box-2' || this.variant === 'cornell-box-5' ?
+      sphereRenderConfig :
+      variant.environmentUrl ? reflectiveRenderConfig : DEFAULT_RENDER_CONFIG);
     this.isReady = false;
     this.disposed = false;
     this.points = [];
     this.activePoint = null;
     this.pathLines = [];
     this.model = null;
+    this.mobileSphereGeometries = [];
     this.occluderTriangles = [];
     this.projectedPoint = new THREE.Vector3();
     this.endpointRaycaster = new THREE.Raycaster();
@@ -215,6 +239,22 @@ class CornellBoxScene extends THREE.Scene {
     if (this.disposed) return;
     const { model, points, metadata, maxPathVertices, renderTransform, environment } = assets.data;
     this.model = model.clone(true);
+    if (this.renderSettings.sphereSegments && this.renderSettings.sphereRings) {
+      // Fit each sphere's exported local bounds; mesh transforms remain untouched.
+      this.model.traverse(object => {
+        if (!object.isMesh || !mobileSphereSurfaces.has(object.userData.surface)) return;
+        const bounds = new THREE.Box3().setFromBufferAttribute(object.geometry.getAttribute('position'));
+        const center = bounds.getCenter(new THREE.Vector3());
+        const radius = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+        const geometry = new THREE.SphereGeometry(1,
+          this.renderSettings.sphereSegments, this.renderSettings.sphereRings);
+        // One transform avoids rounding twice when the exported center is offset.
+        geometry.applyMatrix4(new THREE.Matrix4().makeScale(radius.x, radius.y, radius.z).setPosition(center));
+        // Only this clone owns the replacement; cached GLB resources stay borrowed.
+        this.mobileSphereGeometries.push(geometry);
+        object.geometry = geometry;
+      });
+    }
     this.add(this.model);
     this.environment = environment;
     this.environmentRotation.y = roomRotationY;
@@ -269,7 +309,9 @@ class CornellBoxScene extends THREE.Scene {
   }
 
   acceptsPointerHover(portal) {
-    if (!this.isReady || !portal) return false;
+    if (!this.isReady || !this.points.length) return false;
+    // The isolated debug view has no portal; model depth still gates picking.
+    if (!portal) return true;
     const normals = portal.geometry.getAttribute('normal');
     if (!normals) return false;
     this.portalNormal.fromBufferAttribute(normals, 0).transformDirection(portal.matrixWorld);
@@ -325,7 +367,7 @@ class CornellBoxScene extends THREE.Scene {
       const candidateDistance = dx * dx + dy * dy;
       if (candidateDistance >= distance) continue;
       this.endpointRaycaster.setFromCamera(this.projectedPoint, camera);
-      if (!this.rayHitsPortal(portal) || !this.isEndpointVisible(point)) continue;
+      if ((portal && !this.rayHitsPortal(portal)) || !this.isEndpointVisible(point)) continue;
       distance = candidateDistance;
       nearest = point;
     }
@@ -417,6 +459,8 @@ class CornellBoxScene extends THREE.Scene {
     this.pathLines.length = 0;
     this.endpoint.geometry.dispose();
     this.endpoint.material.dispose();
+    for (const geometry of this.mobileSphereGeometries) geometry.dispose();
+    this.mobileSphereGeometries.length = 0;
     this.clear();
     this.model = null;
     this.environment = null;
