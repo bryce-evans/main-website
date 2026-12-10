@@ -42,8 +42,10 @@ graphics, photography, and an interactive WebGL portal cube.
   Preparation uses the main thread and shared WebGL context, not a Web Worker.
 - **Portfolio content:** résumé, photography and social links, and standalone writing.
 - **Broken-link cube:** [404.html](404.html) keeps the opening's
-  three lit rooms empty while a detached cube drops quickly, makes softer rebounds,
-  and rolls to rest beside the Home link with a short rightward runout.
+  three lit rooms empty. The large cube jolts 15° clockwise over 120 ms as the
+  detached cube starts falling, then stays tilted. The small cube's unchanged bake
+  drops quickly, makes softer rebounds, and rolls to rest beside the Home link
+  with a short rightward runout.
   The 400px text group is left-aligned;
   the wider artwork canvas sits 60px left of center to bring the landing cube closer.
   Six unlit textures preserve its original lighting and portal color boundaries.
