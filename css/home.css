@@ -64,6 +64,8 @@
   display: block;
   width: 100% !important;
   height: 100% !important;
+  /* Reveal the prepared first frame without exposing warm-up renders. */
+  transition: opacity 300ms ease;
 }
 
 .cornell-path-annotation {

@@ -110,19 +110,28 @@ excluded from Git; its attribution is in the adjacent `license.txt`.
 
 - Opening colorful geometry advances directly to Cornell, then loops through
   **Cornell → knots → colorful geometry**.
+- First visits use the authored opening; returning visits start one stage after
+  the last displayed stage, remembered in a 30-day cookie. History restores count
+  as returns; tab visibility changes do not. Previews must not read/write visit
+  history. Preloading or hidden-face installation must not update it.
 - Advance only after **6 fresh scene reveals within a rolling 1.5 seconds**.
-  Waiting and slow rotation never advance. A **5-second cooldown** follows each
-  stage change; the reveal window must still qualify when it ends.
+  Waiting and slow rotation never advance. Keep the **5-second minimum** between
+  stage changes, starting the opening stage's clock at its first displayed frame.
+  The reveal window must still qualify and the next six scenes must be prepared.
 - Count loaded scenes once per face assignment, not generation or repeated views.
   The automatic intro does not count; user orbit cancels it immediately.
 - Never replace a visible face or install an unprepared scene. If preparation
   falls behind, retain the old face until its replacement is ready and hidden.
-- `MainPortalCube.ready` gates publication. Preparation includes interaction setup,
-  compilation, a real portal warm draw, and a GPU fence—not just asset download.
-  Startup prepares opening spares and the first Cornell and knot batches.
-- One background worker replenishes six current-stage spares and six scenes for
-  each of the next two stages. Promote existing pools; do not construct in swaps.
-  Pinned previews prepare only their own family. Cancelled work cannot publish.
+- `MainPortalCube.ready` gates publication of only the installed opening scenes.
+  Preparation includes interaction setup, compilation, a real portal warm draw,
+  and a GPU fence—not just asset download. No Cornell or knot assets block the
+  first-visit geometry opening; returning visits prepare their selected stage.
+- Immediately after the first frame is displayed, download the next stage's assets
+  while one background worker fills six current-stage spares and six next-stage
+  scenes. Prepare only one stage ahead; entering Cornell starts knot downloads,
+  entering knots prepares colorful geometry, and so on. Promote prepared pools;
+  never construct scenes in swaps. Pinned previews prepare only their own family.
+  Cancelled work cannot publish; background failures leave the displayed cube usable.
 - Each Cornell visit uses one variant, cycling **1 → 2 → 3 → 4 → 5**. Preload only
   the upcoming visit's package, not all variants. Shared packages survive until
   their final pool/scene lease releases. Preserve original preparation errors.

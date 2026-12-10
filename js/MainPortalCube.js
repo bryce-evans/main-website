@@ -29,7 +29,8 @@ class MainPortalCube {
     target = target || document.body;
     const width = target.offsetWidth;
     const height = target.offsetHeight;
-    this.playbook = new CubePlaybook(new URLSearchParams(window.location.search));
+    const params = new URLSearchParams(window.location.search);
+    this.playbook = new CubePlaybook(params);
     this.cornellDemo = this.playbook.sceneOverride === 'cornell-box';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -67,9 +68,12 @@ class MainPortalCube {
 
     // Compensate for initial turn
     camera.position.set(8.6, 5.3, 12.2);
-    // Cornell previews skip the intro: the rotated opening is on the right,
-    // with the left wall and ceiling also visible.
-    if (this.cornellDemo) camera.position.set(8, 5.2, 16);
+    // Comparison views favor the rotated opening, with the left wall and
+    // ceiling visible. Standalone Cornell previews retain their existing angle.
+    if (this.cornellDemo) {
+      if (params.get('view') === 'cube') camera.position.set(18, 5.2, 7);
+      else camera.position.set(8, 5.2, 16);
+    }
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 
@@ -341,6 +345,8 @@ class MainPortalCube {
     const distance = Math.sqrt(camera.position.x * camera.position.x + camera.position.z * camera.position.z);
     let start_time = null;
     let intro_complete = this.cornellDemo;
+    let finishIntro;
+    const introFinished = new Promise(resolve => { finishIntro = resolve; });
 
     function render_loop(time_ms) {
       self.controls.update();
@@ -362,9 +368,11 @@ class MainPortalCube {
       // Track every hidden-face transition, including during rapid user rotations.
       if (intro_complete && !self.cornellDemo) self.swapScenes();
 
+      const debugScene = self.debug_mode && self.debug_scene_index >= 0 && self.debug_scene_index < 6;
+      self.hoverManager.pointerScene = debugScene ? portal.scenes[self.debug_scene_index] : null;
       self.hoverManager.update();
 
-      if (self.debug_mode && self.debug_scene_index >= 0 && self.debug_scene_index < 6) {
+      if (debugScene) {
         self.renderDebugScene(self.debug_scene_index);
       } else {
         renderPortals(scene, camera, renderer);
@@ -383,7 +391,11 @@ class MainPortalCube {
         // Let this frame paint before downloading the next stage. Its cooldown
         // starts at publication, not at page load or completion of future pools.
         const displayedAt = performance.now();
-        setTimeout(() => self.playbook.start(displayedAt), 0);
+        setTimeout(() => self.playbook.start(displayedAt, introFinished), 0);
+      }
+      if (intro_complete && finishIntro) {
+        finishIntro();
+        finishIntro = null;
       }
       requestAnimationFrame(render_loop);
     }

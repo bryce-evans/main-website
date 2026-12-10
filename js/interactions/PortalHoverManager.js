@@ -14,6 +14,7 @@ class PortalHoverManager {
     this.scene = scene;
     this.camera = camera;
     this.portalCube = portalCube;
+    this.pointerScene = null;
 
     this.raycaster = new THREE.Raycaster();
     // Initialize mouse off-screen so nothing is highlighted on load
@@ -31,7 +32,9 @@ class PortalHoverManager {
     this.hoveredFaceIndex = null;
     this.hoveredScene = null;
     this.annotation = null;
-    this.touchSelection = false;
+    this.selectionLock = null;
+    this.selectionPoints = null;
+    this.selectedScenes = new Set();
     this.annotationSample = null;
 
     this.clock = new THREE.Clock();
@@ -64,9 +67,17 @@ class PortalHoverManager {
         this.clearHover();
         return;
       }
-      this.touchSelection = false;
-      this.pick();
       const isTouch = event.pointerType === 'touch';
+      const wasLocked = !!this.selectionLock;
+      this.selectionLock = null;
+      // Lock the displayed receiver, not a new sample picked on pointer release.
+      if (!wasLocked && this.annotationSample) {
+        this.selectionLock = isTouch ? 'touch' : 'mouse';
+      }
+      this.pick();
+      if (!wasLocked && this.annotationSample) {
+        this.selectionLock = isTouch ? 'touch' : 'mouse';
+      }
       if (this.hoveredObject) {
         const objectScene = this.findSceneForObject(this.hoveredObject);
         objectScene?.handleClick?.(this.hoveredObject);
@@ -76,9 +87,7 @@ class PortalHoverManager {
         }
       }
       if (isTouch) {
-        // Cornell paths need to remain readable after the finger lifts.
-        this.touchSelection = !!this.annotationSample;
-        if (!this.touchSelection) this.clearHover();
+        if (!this.selectionLock) this.clearHover();
       }
     });
 
@@ -100,8 +109,8 @@ class PortalHoverManager {
     window.addEventListener('pointerdown', (event) => {
       // A second finger invalidates the entire tap, even without movement.
       if (!event.isPrimary) this.press = null;
-      if ((event.pointerType === 'touch' && !this.touchSelection) ||
-        (event.pointerType !== 'touch' && this.touchSelection)) this.clearHover();
+      if ((event.pointerType === 'touch' && !this.selectionLock) ||
+        (event.pointerType !== 'touch' && this.selectionLock === 'touch')) this.clearHover();
       updateProximity(event);
     });
     const clearPageHover = () => {
@@ -121,11 +130,11 @@ class PortalHoverManager {
   cancelPointerGesture() {
     this.press = null;
     this.proximityPointerActive = false;
-    if (!this.touchSelection) this.clearHover();
+    if (!this.selectionLock) this.clearHover();
   }
 
   onMouseMove(event) {
-    this.touchSelection = false;
+    if (this.selectionLock === 'touch') this.clearHover();
     const rect = this.renderer.domElement.getBoundingClientRect();
 
     const hadMousePosition = this.mouseHasEntered;
@@ -164,11 +173,9 @@ class PortalHoverManager {
   }
 
   update() {
-    if (this.touchSelection) {
-      // Keep the receiver, not the old screen coordinate, while momentum rotates
-      // its scene. Retiring that scene still releases the selection.
-      if (this.hoveredScene?.disposed) this.clearHover();
-      else this.updateSceneHover(this.hoveredScene);
+    if (this.selectionLock === 'touch') {
+      // Touch has no hover/leave boundary; keep the receiver while orbiting.
+      this.updateSceneHover(this.hoveredScene);
     } else {
       this.pick();
     }
@@ -229,7 +236,15 @@ class PortalHoverManager {
     // Raycast from camera through mouse position
     this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.mousePosition, this.camera);
-    let intersects = this.raycaster.intersectObjects(this.scene.children, true);
+    const pickScene = this.pointerScene ?? this.scene;
+    let intersects = this.raycaster.intersectObjects(pickScene.children, true);
+    if (this.selectionLock) {
+      // Only actual mouse motion off the cube releases a mouse lock. Camera
+      // motion and losing the open front must not change the selected receiver.
+      if (notifyEntry && !intersects.length) this.clearHover();
+      else this.updateSceneHover(this.hoveredScene);
+      return;
+    }
 
     // Recursive portal raycasting - step through portals
     let maxPortalDepth = 3;
@@ -261,7 +276,7 @@ class PortalHoverManager {
       this.previousHovered?._dodecahedronSpikes?.setHovered(null);
     }
 
-    this.updateSceneHover(this.hoveredPortal?.material.scene);
+    this.updateSceneHover(this.pointerScene ?? this.hoveredPortal?.material.scene);
 
     // Cones react only to pointer events: a newly exposed back face must not
     // fall automatically under a stationary pointer. Pentagons track each frame.
@@ -278,14 +293,21 @@ class PortalHoverManager {
   }
 
   updateSceneHover(scene) {
-    const nextScene = typeof scene?.updatePointerHover === 'function' &&
+    const nextScene = this.selectionLock ? this.hoveredScene :
+      typeof scene?.updatePointerHover === 'function' &&
       (!scene.acceptsPointerHover || scene.acceptsPointerHover(this.hoveredPortal)) ? scene : null;
     if (this.hoveredScene && this.hoveredScene !== nextScene) {
       this.hoveredScene.clearPointerHover();
     }
     this.hoveredScene = nextScene;
-    const point = this.touchSelection ? this.annotationSample :
+    let point = this.selectionLock ? this.annotationSample :
       nextScene?.updatePointerHover(this.mousePosition, this.camera, this.hoveredPortal);
+    if (!this.selectionLock) this.selectionPoints = point ? nextScene.points : null;
+    if (!this.updateSelectedScenes(point)) {
+      point = null;
+      this.selectionLock = null;
+      this.selectionPoints = null;
+    }
     if (!point) {
       if (this.annotation) this.annotation.hidden = true;
       this.annotationSample = null;
@@ -328,6 +350,31 @@ class PortalHoverManager {
     const screenWidth = (viewport?.width || window.innerWidth) / scale;
     this.annotation.classList.toggle('cornell-compact', screenWidth < 480);
     this.annotation.style.setProperty('--cornell-scale', scale);
+  }
+
+  updateSelectedScenes(point) {
+    const scenes = this.portalCube?.scenes;
+    for (const scene of this.selectedScenes) {
+      if (!point || scene.disposed || scene.points !== this.selectionPoints ||
+        (scene !== this.pointerScene && !scenes?.includes(scene))) {
+        scene.clearPointerHover();
+        this.selectedScenes.delete(scene);
+      }
+    }
+    if (point) {
+      // Normal progression owns separate room instances; previews share one.
+      // Each room owns its lines/depth passes, all displaying the same receiver.
+      const show = scene => {
+        if (!scene?.disposed && scene?.points === this.selectionPoints) {
+          scene.showPoint(point);
+          this.selectedScenes.add(scene);
+        }
+      };
+      if (scenes)
+        for (const scene of scenes) show(scene);
+      if (this.pointerScene) show(this.pointerScene);
+    }
+    return this.selectedScenes.size > 0;
   }
 
   createCornellAnnotation() {
@@ -388,7 +435,7 @@ class PortalHoverManager {
   }
 
   clearHover() {
-    this.touchSelection = false;
+    this.selectionLock = null;
     // Move mouse position off-screen
     this.mousePosition.x = -100000;
     this.mousePosition.y = -100000;

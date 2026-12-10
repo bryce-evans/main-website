@@ -5,6 +5,25 @@ import { Line2 } from '../../webgl-portals/modules/three.js/examples/jsm/lines/L
 import { LineGeometry } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from '../../webgl-portals/modules/three.js/examples/jsm/lines/LineMaterial.js';
 import { getCornellVariant } from './CornellVariants.js';
+import { configureSceneRendering, DEFAULT_RENDER_CONFIG } from '../SceneRenderConfig.js';
+
+const reflectiveRenderConfig = Object.freeze({
+  desktop: DEFAULT_RENDER_CONFIG.desktop,
+  mobile: Object.freeze({ resolution: 512, antialias: false })
+});
+const sphereRenderConfig = Object.freeze({
+  desktop: DEFAULT_RENDER_CONFIG.desktop,
+  mobile: Object.freeze({
+    ...reflectiveRenderConfig.mobile,
+    sphereSegments: 32,
+    sphereRings: 16
+  })
+});
+const mobileSphereSurfaces = new Set([
+  'Floating glass sphere',
+  'Rear left mirror sphere',
+  'Forward right glass sphere'
+]);
 
 const cornellAssets = new Map();
 const roomRotationY = Math.PI / 2;
@@ -24,6 +43,8 @@ async function loadCornellModel(variant) {
 }
 
 async function loadCornellPaths(variant) {
+  // Subsurface studies have no dataset: the surface tracer cannot model a BSSRDF.
+  if (!variant.dataUrl) return null;
   const response = await fetch(variant.dataUrl);
   if (!response.ok) throw new Error(`Could not load Cornell light paths: HTTP ${response.status}`);
   const dataset = await response.json();
@@ -133,7 +154,7 @@ function loadCornellAssets(asset, variant) {
     const traceScale = new THREE.Vector3().fromArray(model.userData.traceSourceToModelScale);
     const renderTransform = placement.clone().scale(traceScale);
     const normalTransform = new THREE.Matrix3().getNormalMatrix(renderTransform);
-    for (const point of dataset.points) {
+    for (const point of dataset?.points ?? []) {
       point.position.applyMatrix4(renderTransform);
       point.normal.applyMatrix3(normalTransform).normalize();
       point.referenceView?.cameraPosition.applyMatrix4(renderTransform);
@@ -152,13 +173,18 @@ class CornellBoxScene extends THREE.Scene {
   constructor(options = {}) {
     super(options);
     this.size = options.size || 5;
-    this.variant = getCornellVariant(options.variant).id;
+    const variant = getCornellVariant(options.variant);
+    this.variant = variant.id;
+    configureSceneRendering(this, this.variant === 'cornell-box-2' || this.variant === 'cornell-box-5' ?
+      sphereRenderConfig :
+      variant.environmentUrl ? reflectiveRenderConfig : DEFAULT_RENDER_CONFIG);
     this.isReady = false;
     this.disposed = false;
     this.points = [];
     this.activePoint = null;
     this.pathLines = [];
     this.model = null;
+    this.mobileSphereGeometries = [];
     this.occluderTriangles = [];
     this.projectedPoint = new THREE.Vector3();
     this.endpointRaycaster = new THREE.Raycaster();
@@ -213,14 +239,35 @@ class CornellBoxScene extends THREE.Scene {
     // A warmed package installs synchronously; never publish an unloaded face.
     if (!assets.data) await assets.ready;
     if (this.disposed) return;
-    const { model, points, metadata, maxPathVertices, renderTransform, environment } = assets.data;
+    const { model, points = [], metadata = null, maxPathVertices, renderTransform, environment } = assets.data;
     this.model = model.clone(true);
+    if (this.renderSettings.sphereSegments && this.renderSettings.sphereRings) {
+      // Fit each sphere's exported local bounds; mesh transforms remain untouched.
+      this.model.traverse(object => {
+        if (!object.isMesh || !mobileSphereSurfaces.has(object.userData.surface)) return;
+        const bounds = new THREE.Box3().setFromBufferAttribute(object.geometry.getAttribute('position'));
+        const center = bounds.getCenter(new THREE.Vector3());
+        const radius = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+        const geometry = new THREE.SphereGeometry(1,
+          this.renderSettings.sphereSegments, this.renderSettings.sphereRings);
+        // One transform avoids rounding twice when the exported center is offset.
+        geometry.applyMatrix4(new THREE.Matrix4().makeScale(radius.x, radius.y, radius.z).setPosition(center));
+        // Only this clone owns the replacement; cached GLB resources stay borrowed.
+        this.mobileSphereGeometries.push(geometry);
+        object.geometry = geometry;
+      });
+    }
     this.add(this.model);
     this.environment = environment;
     this.environmentRotation.y = roomRotationY;
     this.points = points;
     this.metadata = metadata;
     this.renderTransform = renderTransform;
+    if (!points.length) {
+      this.updateMatrixWorld(true);
+      this.isReady = true;
+      return;
+    }
     for (const color of [0xffefa0, 0x82e6ff, 0xff9ed2, 0xa5f08b]) {
       const geometry = new LineGeometry().setPositions(new Float32Array(maxPathVertices * 3));
       geometry.instanceCount = 0;
@@ -269,7 +316,9 @@ class CornellBoxScene extends THREE.Scene {
   }
 
   acceptsPointerHover(portal) {
-    if (!this.isReady || !portal) return false;
+    if (!this.isReady || !this.points.length) return false;
+    // The isolated debug view has no portal; model depth still gates picking.
+    if (!portal) return true;
     const normals = portal.geometry.getAttribute('normal');
     if (!normals) return false;
     this.portalNormal.fromBufferAttribute(normals, 0).transformDirection(portal.matrixWorld);
@@ -325,7 +374,7 @@ class CornellBoxScene extends THREE.Scene {
       const candidateDistance = dx * dx + dy * dy;
       if (candidateDistance >= distance) continue;
       this.endpointRaycaster.setFromCamera(this.projectedPoint, camera);
-      if (!this.rayHitsPortal(portal) || !this.isEndpointVisible(point)) continue;
+      if ((portal && !this.rayHitsPortal(portal)) || !this.isEndpointVisible(point)) continue;
       distance = candidateDistance;
       nearest = point;
     }
@@ -370,6 +419,8 @@ class CornellBoxScene extends THREE.Scene {
   }
 
   beginWarmup() {
+    // Baked-only studies have no receiver overlays to compile.
+    if (!this.points.length) return;
     const activePoint = this.activePoint;
     const endpointVisible = this.endpoint.visible;
     const state = this.pathLines.map(({ solid, occluded }) => [solid.visible, occluded.visible, solid.geometry.instanceCount]);
@@ -417,6 +468,8 @@ class CornellBoxScene extends THREE.Scene {
     this.pathLines.length = 0;
     this.endpoint.geometry.dispose();
     this.endpoint.material.dispose();
+    for (const geometry of this.mobileSphereGeometries) geometry.dispose();
+    this.mobileSphereGeometries.length = 0;
     this.clear();
     this.model = null;
     this.environment = null;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configureSceneRendering } from '../SceneRenderConfig.js';
 
 const ENVIRONMENTS = [{
     reflection: new URL('../../images/environments/studio-small-09.jpg', import.meta.url).href,
@@ -56,6 +57,7 @@ class TorusKnotScene extends THREE.Scene {
 
   constructor(options = {}) {
     super();
+    configureSceneRendering(this);
     const size = options.size || 5;
     const source = ENVIRONMENTS[Math.floor(Math.random() * ENVIRONMENTS.length)];
     const environment = getEnvironment(source);
