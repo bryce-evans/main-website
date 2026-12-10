@@ -29,7 +29,8 @@ class MainPortalCube {
     target = target || document.body;
     const width = target.offsetWidth;
     const height = target.offsetHeight;
-    this.playbook = new CubePlaybook(new URLSearchParams(window.location.search));
+    const params = new URLSearchParams(window.location.search);
+    this.playbook = new CubePlaybook(params);
     this.cornellDemo = this.playbook.sceneOverride === 'cornell-box';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -67,9 +68,12 @@ class MainPortalCube {
 
     // Compensate for initial turn
     camera.position.set(8.6, 5.3, 12.2);
-    // Cornell previews skip the intro: show the opening, right wall, and ceiling
-    // from roughly 27 degrees right and 16 degrees above the room's center.
-    if (this.cornellDemo) camera.position.set(8, 5.2, 16);
+    // Comparison views favor the rotated opening, with the left wall and
+    // ceiling visible. Standalone Cornell previews retain their existing angle.
+    if (this.cornellDemo) {
+      if (params.get('view') === 'cube') camera.position.set(18, 5.2, 7);
+      else camera.position.set(8, 5.2, 16);
+    }
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 

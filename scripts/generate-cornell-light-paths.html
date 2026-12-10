@@ -222,6 +222,12 @@
       });
       document.getElementById('preview').href = `../?scene=cornell-box&variant=${variant.id}`;
       const download = document.getElementById('download');
+      if (!variant.dataUrl) {
+        download.hidden = true;
+        document.getElementById('original-provenance').hidden = true;
+        document.getElementById('candidate-provenance').hidden = true;
+        throw new Error('No sampled dataset for this subsurface study. The surface tracer does not model BSSRDF transport; use the Blender/browser comparison instead.');
+      }
       download.href = variant.dataUrl;
       download.download = variant.dataUrl.split('/').pop();
       const original = variant.id === 'cornell-box';

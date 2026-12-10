@@ -86,7 +86,7 @@ class SceneAct {
 class CubePlaybook {
   constructor(params = new URLSearchParams()) {
     const requestedScene = params.get('scene') || '';
-    const cornellNumber = /^cornell-box([1-5])$/.exec(requestedScene)?.[1];
+    const cornellNumber = /^cornell-box(3b|[1-5])$/.exec(requestedScene)?.[1];
     const selection = cornellNumber ? 'cornell-box' : requestedScene;
     const [sceneType, geometryType, extra] = selection.split('.');
     const validSelection = (sceneType === 'colorful_geo' &&
@@ -94,8 +94,8 @@ class CubePlaybook {
       extra === undefined) || selection === 'cornell-box' || selection === 'knots' || selection === 'gsplat';
     this.sceneOverride = validSelection ? sceneType : null;
     this.cornellVariantOverride = this.sceneOverride === 'cornell-box' ?
-      getCornellVariant(cornellNumber ? CORNELL_STAGE_ORDER[Number(cornellNumber) - 1] :
-        params.get('variant') ?? undefined).id : null;
+      getCornellVariant(cornellNumber === '3b' ? 'cornell-box-3b' :
+        cornellNumber ? CORNELL_STAGE_ORDER[Number(cornellNumber) - 1] : params.get('variant') ?? undefined).id : null;
     this.nextCornellIndex = 0;
 
     let knotParameters;

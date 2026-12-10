@@ -39,6 +39,18 @@ def material(name, spec):
         shader = nodes.new('ShaderNodeBsdfDiffuse')
         shader.inputs['Color'].default_value = (*color, 1)
         shader.inputs['Roughness'].default_value = 0
+    elif kind == 'subsurface':
+        # A rough BSSRDF keeps the scattered exit radiance view-independent,
+        # so a surface bake can reproduce it without pretending glTF has SSS.
+        shader = nodes.new('ShaderNodeSubsurfaceScattering')
+        shader.falloff = 'RANDOM_WALK'
+        shader.inputs['Color'].default_value = (*color, 1)
+        shader.inputs['Scale'].default_value = spec['subsurfaceScale']
+        shader.inputs['Radius'].default_value = spec['subsurfaceRadius']
+        shader.inputs['IOR'].default_value = spec.get('ior', 1.4)
+        shader.inputs['Roughness'].default_value = roughness
+        mat['subsurfaceScale'] = spec['subsurfaceScale']
+        mat['subsurfaceRadius'] = spec['subsurfaceRadius']
     else:
         shader = nodes.new('ShaderNodeBsdfPrincipled')
         shader.inputs['Base Color'].default_value = (*color, 1)
@@ -385,27 +397,29 @@ def export_candidate(args, spec, assets):
     interior_objects = [bpy.data.objects[entry['name']] for entry in spec['objects']]
     baked = [obj for obj in surfaces if obj.data.materials[0].node_tree.nodes.get('BakedComparison')]
     atlas = baked[0].data.materials[0].node_tree.nodes['BakedComparison'].image
-    # A room-specific probe supplies view-dependent runtime reflections. Objects
-    # are excluded to prevent self-reflections; mutual sphere reflections are not
-    # represented by this single probe. Physical Blender renders do include them.
-    # Three's equirectangular u=.5 direction is +X; image-right is website +Z
-    # (Blender -Y). Facing Blender +X aligns the probe without a runtime rotation.
-    probe = camera('Room reflection probe', [0,0,4], [1,0,4])
-    probe.data.type = 'PANO'
-    probe.data.panorama_type = 'EQUIRECTANGULAR'
-    scene.camera = probe
-    scene.render.resolution_x = 1024
-    scene.render.resolution_y = 512
-    for obj in interior_objects:
-        obj.hide_render = True
-    # Preserve the ceiling emitter's full radiance for dielectric highlights.
-    # A display-range JPEG reduced a 24–48 radiance light to 1 before Fresnel.
-    scene.render.image_settings.file_format = 'OPEN_EXR'
-    scene.render.image_settings.color_depth = '16'
-    scene.render.filepath = str(assets / (identifier + '-environment.exr'))
-    bpy.ops.render.render(write_still=True)
-    for obj in interior_objects:
-        obj.hide_render = False
+    if spec.get('reflectionProbe', True):
+        # A room-specific probe supplies view-dependent runtime reflections.
+        # Fully baked studies can omit it; their runtime materials never use it.
+        # Objects are excluded to prevent self-reflections. Physical Blender
+        # renders still include mutual reflections.
+        # Three's equirectangular u=.5 direction is +X; image-right is website +Z
+        # (Blender -Y). Facing Blender +X aligns the probe without a rotation.
+        probe = camera('Room reflection probe', [0,0,4], [1,0,4])
+        probe.data.type = 'PANO'
+        probe.data.panorama_type = 'EQUIRECTANGULAR'
+        scene.camera = probe
+        scene.render.resolution_x = 1024
+        scene.render.resolution_y = 512
+        for obj in interior_objects:
+            obj.hide_render = True
+        # Preserve full radiance for dielectric highlights, rather than a
+        # display-range image that clips the ceiling light before Fresnel.
+        scene.render.image_settings.file_format = 'OPEN_EXR'
+        scene.render.image_settings.color_depth = '16'
+        scene.render.filepath = str(assets / (identifier + '-environment.exr'))
+        bpy.ops.render.render(write_still=True)
+        for obj in interior_objects:
+            obj.hide_render = False
     # Preserve HDR transport in the editable source, but apply the same AgX view
     # as the reference render to the browser atlas (renderer uses NoToneMapping).
     scene.render.image_settings.file_format = 'PNG'
@@ -610,7 +624,7 @@ def main():
     scene.camera = front
     # Pack the atlas across all diffuse receivers in one shared UV layout.
     baked = [obj for obj in surfaces
-             if obj.data.materials[0].get('transportKind') == 'diffuse' or
+             if obj.data.materials[0].get('transportKind') in ('diffuse', 'subsurface') or
              (obj.name == 'floor' and obj.data.materials[0].get('transportKind') == 'glossy')]
     bpy.ops.object.select_all(action='DESELECT')
     for obj in baked:
@@ -632,7 +646,17 @@ def main():
     scene.render.bake.use_pass_direct = True
     scene.render.bake.use_pass_indirect = True
     scene.render.bake.use_pass_color = True
-    bpy.ops.object.bake(type='DIFFUSE')
+    if any(obj.data.materials[0].get('transportKind') == 'subsurface' for obj in baked):
+        # Combined includes the BSSRDF contribution and its indirect light on
+        # the room. Exclude view-dependent lobes; existing candidates stay on
+        # their original diffuse-only bake path.
+        scene.render.bake.use_pass_diffuse = True
+        scene.render.bake.use_pass_glossy = False
+        scene.render.bake.use_pass_transmission = False
+        scene.render.bake.use_pass_emit = False
+        bpy.ops.object.bake(type='COMBINED')
+    else:
+        bpy.ops.object.bake(type='DIFFUSE')
     atlas = pack_linear_atlas(atlas, args.output_dir / (identifier + '-baked.exr'))
     # Save a genuine editable physical source, with unconnected baked comparison.
     bpy.ops.wm.save_as_mainfile(filepath=str(args.output_dir / (identifier + '.blend')))
@@ -643,6 +667,8 @@ def main():
         # Publish the already display-transformed pixels without a second view
         # transform, so the tabbed report always follows a regenerated source.
         preview = bpy.data.images.load(scene.render.filepath)
+        # Decode before changing the path: Blender loads file images lazily.
+        preview.pack()
         preview.filepath_raw = str(assets / (identifier + '-' + view + '.jpg'))
         preview.file_format = 'JPEG'
         preview.save()

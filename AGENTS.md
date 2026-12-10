@@ -82,6 +82,7 @@ Paths below are relative to the repository root.
 | `?scene=colorful_geo` | Random procedural shapes |
 | `?scene=colorful_geo.cone` | One shape: `box`, `cone`, `dodecahedron`, `icosahedron`, `tetrahedron`, or `torus` |
 | `?scene=cornell-box1` through `?scene=cornell-box5` | Pin the corresponding Cornell room; box 1 is the original |
+| `?scene=cornell-box3b` | Preview-only subsurface study based on #3; baked lighting, no path overlay |
 | `?scene=cornell-box` | Shared original Cornell room, viewed from above and to the right |
 | `?scene=cornell-box&variant=cornell-box-2` | Cornell candidate; IDs `cornell-box-2` through `cornell-box-5` |
 | `?scene=knots` | Random metallic knots |
@@ -93,8 +94,10 @@ across all six faces; other previews still refresh hidden faces. Unknown scene o
 shape selectors use the normal playbook; an unknown explicit Cornell variant rejects.
 Append `&view=cube` to the Cornell preview for the viewer's cube-only layout.
 Numbered Cornell selectors load only that room's package and take precedence over
-`variant` when both parameters are supplied. Only digits 1–5 are valid; other
-numbered selectors fall back to the normal playbook like any unknown scene.
+`variant` when both parameters are supplied. Digits 1–5 and the explicit `3b` study
+are valid; other numbered selectors fall back to the normal playbook.
+Box 3b also accepts `variant=cornell-box-3b`; it never enters the normal 1–5 cycle.
+Its Cycles BSSRDF bake is static illumination, not real-time subsurface transport.
 
 Gaussian splats are test-only and never enter normal rotation or its preload pools.
 For local testing, copy the authorized cactus PLY to
