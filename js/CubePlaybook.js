@@ -96,7 +96,7 @@ class SceneAct {
 class CubePlaybook {
   constructor(params = new URLSearchParams()) {
     const requestedScene = params.get('scene') || '';
-    const cornellNumber = /^cornell-box([1-5])$/.exec(requestedScene)?.[1];
+    const cornellNumber = /^cornell-box(3b|[1-5])$/.exec(requestedScene)?.[1];
     const selection = cornellNumber ? 'cornell-box' : requestedScene;
     const [sceneType, geometryType, extra] = selection.split('.');
     const validSelection = (sceneType === 'colorful_geo' &&

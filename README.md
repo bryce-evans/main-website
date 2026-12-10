@@ -68,6 +68,21 @@ Open **http://127.0.0.1:8000/**. No build step is required.
 Cornell previews (`?scene=cornell-box` or `?scene=cornell-box1` through
 `cornell-box5`) skip the intro turn. Rooms are rotated 90° around the vertical
 axis, placing the open face on the right side of the cube in the starting view.
+The comparison page opens each selected room in its interactive view, resetting
+to a front-left angle that favors the opening and shows the ceiling. Blender
+front/side images remain available; standalone homepage previews keep their angle.
+
+Box **3b** is a preview-only subsurface study based on #3: open
+`?scene=cornell-box3b` or choose **Box 3b** in [Cornell Box Test](cornell-boxes.html#cornell-box-3b).
+The editable `blender/cornell/candidates/cornell-box-3b.blend` uses Cycles
+random-walk scattering in both blocks. The browser reproduces its static lighting
+with a baked atlas, not real-time SSS; this study has no sampled-path overlay.
+Rebuild with `scripts/build-cornell-candidate.py` and
+`--spec scripts/cornell-candidates/cornell-box-3b.json --samples 1024 --resolution 1024 --atlas-size 2048`.
+For a lightweight preview refresh, use the same spec with `--export-only` in
+Blender's background mode. This reuses the packed bake; 3b disables the unused
+reflection probe, so export does not run Cycles. Use `--threads 1` and reduced
+process priority when working alongside other applications.
 
 For development instructions, debugging, deployment, and detailed feature behavior,
 see [AGENTS.md](AGENTS.md).
