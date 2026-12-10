@@ -126,9 +126,11 @@ excluded from Git; its attribution is in the adjacent `license.txt`.
   Preparation includes interaction setup, compilation, a real portal warm draw,
   and a GPU fence—not just asset download. No Cornell or knot assets block the
   first-visit geometry opening; returning visits prepare their selected stage.
-- Immediately after the first frame is displayed, download the next stage's assets
-  while one background worker fills six current-stage spares and six next-stage
-  scenes. Prepare only one stage ahead; entering Cornell starts knot downloads,
+- Immediately after the first frame is displayed, download the next stage's assets.
+  After the intro finishes or user orbit cancels it, one asynchronous main-thread
+  preparation loop fills six current-stage spares and six next-stage scenes.
+  Keep construction and GPU warm-up out of the intro; async is not a Web Worker.
+  Prepare only one stage ahead; entering Cornell starts knot downloads,
   entering knots prepares colorful geometry, and so on. Promote prepared pools;
   never construct scenes in swaps. Pinned previews prepare only their own family.
   Cancelled work cannot publish; background failures leave the displayed cube usable.
