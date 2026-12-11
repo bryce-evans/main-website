@@ -1,15 +1,21 @@
 import * as THREE from 'three';
 import { configureSceneRendering } from '../SceneRenderConfig.js';
 
-const ENVIRONMENTS = [{
+const ENVIRONMENTS = {
+  'studio-small-09': {
     reflection: new URL('../../images/environments/studio-small-09.jpg', import.meta.url).href,
     background: new URL('../../images/environments/studio-small-09-background.jpg', import.meta.url).href
   },
-  {
+  'deep-space': {
     reflection: new URL('../../images/environments/deep-space.jpg', import.meta.url).href,
     background: new URL('../../images/environments/deep-space-background.jpg', import.meta.url).href
+  },
+  'venice-sunset': {
+    reflection: new URL('../../images/environments/venice-sunset.jpg', import.meta.url).href,
+    background: new URL('../../images/environments/venice-sunset-background.jpg', import.meta.url).href
   }
-];
+};
+const ENVIRONMENT_NAMES = Object.keys(ENVIRONMENTS);
 const environments = new Map();
 const knotGeometries = new Map();
 const ballGeometry = new THREE.SphereGeometry(0.085, 32, 24);
@@ -18,9 +24,9 @@ const METAL_COLORS = [0xe8e8e8, 0xffd36a, 0xc9ac62, 0xd88757, 0x737880];
 const BALL_CUTOUT_SCALE = 1.35; // Local spherical opening relative to tube radius
 const REVEAL_SECONDS = 0.8;
 const RESTORE_SECONDS = 1.4;
-const BALL_LAP_SECONDS = 4;
+const BALL_LAP_SECONDS = 4 / 0.7;
 const ROTATION_SPEED = 2 * Math.PI / 60;
-// Fixed signed axis mix: every knot shares the same rotation and phase.
+// Fixed signed axis mix: knots in one stage share the same rotation and phase.
 const ROTATION_VELOCITY = new THREE.Vector3(0.37, -0.61, 0.70)
   .normalize().multiplyScalar(ROTATION_SPEED);
 
@@ -52,14 +58,16 @@ function getEnvironment(source) {
 class TorusKnotScene extends THREE.Scene {
   static preloadAssets() {
     // All panorama choices are downloaded before any knot pool is prepared.
-    return Promise.all(ENVIRONMENTS.map(source => getEnvironment(source).ready));
+    return Promise.all(Object.values(ENVIRONMENTS).map(source => getEnvironment(source).ready));
   }
 
   constructor(options = {}) {
     super();
     configureSceneRendering(this);
     const size = options.size || 5;
-    const source = ENVIRONMENTS[Math.floor(Math.random() * ENVIRONMENTS.length)];
+    this.rotationClock = options.rotationClock ?? { startTime: null };
+    const source = ENVIRONMENTS[options.environment ??
+      ENVIRONMENT_NAMES[Math.floor(Math.random() * ENVIRONMENT_NAMES.length)]];
     const environment = getEnvironment(source);
     this.isReady = environment.loaded;
     this.ready = environment.ready.then(() => {
@@ -74,6 +82,7 @@ class TorusKnotScene extends THREE.Scene {
       depthWrite: false
     }));
     this.backdrop.scale.setScalar(size * 4);
+    if (options.backgroundRotation) this.backdrop.rotation.fromArray(options.backgroundRotation);
     this.backdrop.renderOrder = -1;
     this.backdrop.frustumCulled = false;
     this.backdrop.raycast = () => {};
@@ -115,7 +124,7 @@ class TorusKnotScene extends THREE.Scene {
     this.proximityAspect = { value: 1 };
     this.proximityRadius = { value: 0 };
     this.knot = new THREE.Mesh(knotGeometry, new THREE.MeshStandardMaterial({
-      color: METAL_COLORS[Math.floor(Math.random() * METAL_COLORS.length)],
+      color: options.metalColor ?? METAL_COLORS[Math.floor(Math.random() * METAL_COLORS.length)],
       side: THREE.DoubleSide,
       metalness: 1,
       roughness: 0.16,
@@ -124,10 +133,10 @@ class TorusKnotScene extends THREE.Scene {
     this.knot.scale.setScalar(size * 1.2);
     this.add(this.knot);
 
-    const ballCount = Math.abs(p - q) + 2;
-    this.balls = Array.from({ length: ballCount }, () => {
+    const ballCount = options.ballColors?.length ?? Math.abs(p - q) + 2;
+    this.balls = Array.from({ length: ballCount }, (_, index) => {
       const ball = new THREE.Mesh(ballGeometry, new THREE.MeshStandardMaterial({
-        color: METAL_COLORS[Math.floor(Math.random() * METAL_COLORS.length)],
+        color: options.ballColors?.[index] ?? METAL_COLORS[Math.floor(Math.random() * METAL_COLORS.length)],
         metalness: 1,
         roughness: 0.12,
         envMapIntensity: 1.6
@@ -242,10 +251,14 @@ if (gl_FrontFacing && cutoutRadius > 0.0) {
   }
 
   updateAnimations(deltaTime, now = performance.now() / 1000) {
+    // Warm-up and clicks use zero delta; only installed, animating scenes start
+    // the stage clock. Loading time must not rotate the authored opening pose.
+    if (deltaTime > 0) this.rotationClock.startTime ??= now;
+    const rotationTime = this.rotationClock.startTime === null ? 0 : now - this.rotationClock.startTime;
     this.knot.rotation.set(
-      (0.2 + ROTATION_VELOCITY.x * now) % (2 * Math.PI),
-      (0.35 + ROTATION_VELOCITY.y * now) % (2 * Math.PI),
-      (0.1 + ROTATION_VELOCITY.z * now) % (2 * Math.PI)
+      (ROTATION_VELOCITY.x * rotationTime) % (2 * Math.PI),
+      (Math.PI / 2 + ROTATION_VELOCITY.y * rotationTime) % (2 * Math.PI),
+      (ROTATION_VELOCITY.z * rotationTime) % (2 * Math.PI)
     );
 
     // Match TorusKnotGeometry's centerline exactly for every p/q winding.

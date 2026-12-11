@@ -93,6 +93,7 @@
     The website loads the saved data; no ray tracing runs on hover.</p>
   <label>Scene variant <select id="variant"></select></label>
   <p><a id="preview" href="../?scene=cornell-box">Open this scene in the cube</a></p>
+  <p id="comparison-note" hidden></p>
   <section id="original-provenance">
     <p><strong>Reconstructed materials, not recovered originals:</strong> the downloaded Blender scene uses a baked image connected to an Emission shader.
       The tracer preserves its geometry and all 500 receiver positions and baked colors, but declares new matte white/red/green reflectances and a downward-facing ceiling area emitter.
@@ -112,14 +113,14 @@
   </section>
   <section id="candidate-provenance" hidden>
     <p>These Cornell candidates reconstruct the reference scenes with declared physical materials.
-      Geometry, diffuse receivers, fixed-reference reflective receivers and mirror/glass continuations are traced offline using Blender BVH ray intersections.
+      Geometry, diffuse receivers, fixed-reference reflective/subsurface receivers and sampled surface/volume continuations are traced offline using Blender BVH ray intersections.
       They are not recovered original geometry or Cycles internal sample records. Consult the selected dataset's
       full metadata below for material assumptions, bake provenance and estimator limitations.</p>
     <h2>Regenerate with Blender</h2>
     <pre><code id="candidate-command"></code></pre>
     <p>Use the matching physical source saved by <code>scripts/build-cornell-candidate.py</code>.
       Its Cycles bake sample count is separate from transport samples: 500 base receivers use 512 each,
-      and 15 targeted receivers use 2,048 each. Mirror/glossy receiver paths use the saved reference camera,
+      and 15 targeted receivers use 2,048 each. Mirror/glossy/subsurface receiver paths use the saved reference camera,
       not the current orbit view. A missing baked comparison is explicitly unavailable, never substituted with the traced estimate.</p>
   </section>
 
@@ -148,18 +149,26 @@
     </div>
     <h3>Actually sampled representative paths</h3>
     <p>These are selected examples, not an exhaustive decomposition. Their weighted contributions must not be summed to infer the full estimate.
-      Sample IDs are 1-based; bounce counts exclude the selected receiver.
+      Sample IDs are 1-based. The saved bounce count excludes the selected receiver; for subsurface paths it counts
+      intermediate vertices, including internal collisions, not just surface bounces. Volume events identify those collisions separately.
+      Events are ordered receiver-to-emitter; saved vertex indices are zero-based indices into the full path geometry shown in Point JSON.
       Unlit rays carry no energy and run from their sampled termination to the receiver, not from an emitter.</p>
+    <p>Paths retain every saved vertex, including sampled positions inside subsurface blocks. In the cube,
+      visible segments are solid and occluded segments are dashed; internal transport is not a straight entry-to-exit shortcut.
+      Subsurface transport is an independent material approximation, not extraction of Cycles random-walk BSSRDF samples.
+      Finite volume-step limits introduce truncation bias not covered by the reported standard error.</p>
+    <p id="subsurface-model" hidden></p>
     <div class="scroll">
       <table>
         <thead>
           <tr>
             <th>Kind</th>
-            <th>Bounces</th>
+            <th>Bounces / intermediate vertices</th>
             <th>Sample</th>
             <th>Connection RGB</th>
             <th>RGB ÷ samples</th>
             <th>Termination</th>
+            <th>Transport events and internal vertices</th>
           </tr>
         </thead>
         <tbody id="paths"></tbody>
@@ -221,29 +230,28 @@
         window.location.search = params.toString();
       });
       document.getElementById('preview').href = `../?scene=cornell-box&variant=${variant.id}`;
+      const comparisonNote = document.getElementById('comparison-note');
+      comparisonNote.hidden = !variant.comparisonNote;
+      comparisonNote.textContent = variant.comparisonNote ?? '';
       const download = document.getElementById('download');
-      if (!variant.dataUrl) {
-        download.hidden = true;
-        document.getElementById('original-provenance').hidden = true;
-        document.getElementById('candidate-provenance').hidden = true;
-        throw new Error('No sampled dataset for this subsurface study. The surface tracer does not model BSSRDF transport; use the Blender/browser comparison instead.');
-      }
       download.href = variant.dataUrl;
       download.download = variant.dataUrl.split('/').pop();
       const original = variant.id === 'cornell-box';
       document.getElementById('original-provenance').hidden = !original;
       document.getElementById('candidate-provenance').hidden = original;
-      document.getElementById('candidate-command').textContent =
-        `\"/Applications/Blender.app/Contents/MacOS/Blender\" --background \\\n` +
-        `  --python scripts/trace-cornell-candidate.py -- \\\n` +
-        `  --source \"/path/to/${variant.id}.blend\" \\\n` +
-        `  --output js/data/${variant.id}-paths.json \\\n` +
-        `  --samples 512 --receivers 500 --max-bounces 8 --seed 7319`;
       const response = await fetch(variant.dataUrl);
       if (!response.ok) throw new Error(`Dataset request failed: HTTP ${response.status}`);
       const data = await response.json();
       if (data.version !== 2 || !Array.isArray(data.points) || !data.points.length) throw new Error('Expected version 2 with sampled points. Run the Blender generator above.');
       const metadata = data.metadata;
+      document.getElementById('candidate-command').textContent =
+        `\"/Applications/Blender.app/Contents/MacOS/Blender\" --background --python-exit-code 1 \\\n` +
+        `  --python scripts/trace-cornell-candidate.py -- \\\n` +
+        `  --source \"/path/to/${variant.id}.blend\" \\\n` +
+        `  --output js/data/${variant.id}-paths.json \\\n` +
+        `  --samples ${metadata.samplesPerPoint} --target-samples ${metadata.targetSamplesPerPoint} ` +
+        `--receivers ${metadata.receiverSampling.baseCount} --max-bounces ${metadata.maxBounces} --seed ${metadata.seed}` +
+        (metadata.maxSubsurfaceSteps ? ` --max-subsurface-steps ${metadata.maxSubsurfaceSteps}` : '');
       const sampleCounts = data.points.map(point => point.samples);
       const minSamples = Math.min(...sampleCounts);
       const maxSamples = Math.max(...sampleCounts);
@@ -251,8 +259,13 @@
         `${minSamples.toLocaleString()}–${maxSamples.toLocaleString()} samples per receiver`;
       status.textContent = `${variant.title} · ${data.points.length} receivers · ${sampleSummary} · ` +
         `${data.points.reduce((sum, point) => sum + point.tracedRays, 0).toLocaleString()} actual traced rays · ` +
-        `${metadata.maxBounces} maximum indirect bounces · Blender ${metadata.blenderVersion}`;
+        `${metadata.maxBounces} maximum surface bounces` +
+        (metadata.maxSubsurfaceSteps ? ` · ${metadata.maxSubsurfaceSteps} maximum volume scatters` : '') +
+        ` · Blender ${metadata.blenderVersion}`;
       document.getElementById('metadata').textContent = JSON.stringify(metadata, null, 2);
+      const subsurfaceModel = document.getElementById('subsurface-model');
+      subsurfaceModel.hidden = !metadata.estimator?.subsurfaceApproximation;
+      subsurfaceModel.textContent = metadata.estimator?.subsurfaceApproximation ?? '';
       document.getElementById('inspector').hidden = false;
       const input = document.getElementById('point-id');
       input.max = data.points.length - 1;
@@ -276,7 +289,7 @@
           const camera = point.referenceView.cameraPosition;
           const direction = point.position.map((value, index) => value - camera[index]);
           const length = Math.hypot(...direction);
-          referenceView.textContent = `Reference-view reflection. ${point.referenceView.description} ` +
+          referenceView.textContent = `${point.receiverKind === 'subsurface' ? 'Reference-view subsurface transport' : 'Reference-view reflection'}. ${point.referenceView.description} ` +
             `Camera: [${vector(camera)}]. Incoming camera-to-receiver direction: ` +
             `[${vector(direction.map(value => value / length))}]. Fixed reference view, not the current orbit camera.`;
         }
@@ -293,10 +306,15 @@
         const paths = document.getElementById('paths');
         paths.replaceChildren();
         for (const path of point.paths) {
+          const events = (path.scatteringEvents ?? []).map(event => {
+            const vertex = Number.isInteger(event.pointIndex) ? ` · saved vertex ${event.pointIndex}` : '';
+            return `${event.kind} (${event.surface ?? 'volume'})${vertex}`;
+          }).join(' → ');
           row(paths, [path.kind === 'unlit' ? 'Unlit ray (zero energy)' : path.kind,
-            path.bounces, path.sample, vector(path.linearRgb), vector(path.weightedRgb), path.termination ?? '—']);
+            path.bounces, path.sample, vector(path.linearRgb), vector(path.weightedRgb), path.termination ?? '—',
+            events || '—']);
         }
-        if (!point.paths.length) row(paths, ['No sampled paths', '—', '—', '—', '—', '—']);
+        if (!point.paths.length) row(paths, ['No sampled paths', '—', '—', '—', '—', '—', '—']);
         document.getElementById('point-json').textContent = JSON.stringify(point, null, 2);
       }
       input.addEventListener('input', inspect);

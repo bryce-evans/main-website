@@ -323,6 +323,8 @@ class PortalHoverManager {
       this.bakedSwatch.style.backgroundColor = point.bakedRgb ?? '';
       this.referenceViewLabel.hidden = !point.referenceView;
       this.referenceViewLabel.title = point.referenceView?.description ?? '';
+      this.referenceViewLabel.textContent = point.receiverKind === 'subsurface' ?
+        'Reference-view subsurface transport' : 'Reference-view reflection';
       this.sampleCount.textContent = point.samples.toLocaleString();
       this.rayCount.textContent = point.tracedRays.toLocaleString();
       this.estimateValues[0].textContent = `(${formatLinearRgb(point.linearRgb)})`;
@@ -334,12 +336,21 @@ class PortalHoverManager {
         row.element.hidden = !path;
         if (!path) continue;
         row.sample.textContent = `#${path.sample}`;
-        row.bounces.textContent = path.kind === 'unlit' ? 'Unlit ray' :
+        const volumeScatters = (path.scatteringEvents ?? []).filter(event => event.kind === 'subsurface-scatter').length;
+        const subsurface = (path.scatteringEvents ?? []).some(event => event.kind.startsWith('subsurface-'));
+        const bounceLabel = path.kind === 'unlit' ? 'Unlit ray' :
           `(${path.bounces} ${path.bounces === 1 ? 'bounce' : 'bounces'})`;
+        row.bounces.textContent = subsurface ?
+          `${path.kind === 'unlit' ? 'Unlit · ' : ''}${path.bounces} intermediate ${path.bounces === 1 ? 'vertex' : 'vertices'} · ${volumeScatters} volume ${volumeScatters === 1 ? 'scatter' : 'scatters'}` : bounceLabel;
         row.rgb.textContent = `(${formatLinearRgb(path.linearRgb)})`;
         row.element.title = path.kind === 'unlit' ?
           `No-energy sampled continuation; termination: ${path.termination}. Geometry runs from the termination to the receiver, not from an emitter. Route: ${path.surfaces.join(' → ')}` :
           `One sampled connection before division by ${point.samples}. Contribution to the mean: (${formatLinearRgb(path.weightedRgb)}). Route: ${path.surfaces.join(' → ')}`;
+        if (subsurface) {
+          row.element.title += ` Independent approximate subsurface transport, not Cycles sample extraction. ` +
+            `${volumeScatters} internal scattering vertices are retained in the full saved path. ` +
+            'Solid segments are visible; dashed segments are occluded. Material approximation and finite-step truncation bias can differ from the Cycles bake.';
+        }
       }
       this.emptyPaths.hidden = point.paths.length !== 0;
       this.annotationSample = point;

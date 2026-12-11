@@ -12,7 +12,7 @@ graphics, photography, and an interactive WebGL portal cube.
   displayed stage, using a 30-day first-party `cube_last_stage` numeric cookie.
   `stageIndex % 3` selects knots (0), colorful geometry (1), or Cornell (2);
   first visits start at index 1. `Math.floor(stageIndex / 3)` selects the cycle,
-  so index 5 loads Cornell box 2; Cornell variants wrap after five cycles.
+  so index 5 loads Cornell box 2; Cornell variants wrap after four cycles.
   The full index persists across reloads and changes only when a stage is displayed,
   not during preloading. Switching tabs does not advance. Explicit `?scene=` previews
   neither read nor update this history. Missing, invalid, or old named cookies
@@ -20,18 +20,32 @@ graphics, photography, and an interactive WebGL portal cube.
 - **Playful geometry:** bouncing cubes, falling cone faces, spiking polyhedra,
   and rippling toruses respond to the pointer. A subtle rear fill keeps their
   back faces readable while preserving the stronger front lighting.
-  Each normal colorful-geometry cycle reuses the opening's three authored cube
+  Each normal colorful-geometry cycle starts with the opening's three authored cube
   configurations and blue lighting on the right, top, and front faces; the other
-  three faces remain random. Explicit geometry previews retain their random or
-  selected-shape behavior.
-- **Cornell rooms:** one complete room per visit, cycling through boxes 1–5.
+  three faces start random. Once an authored face turns out of sight, it is replaced
+  by prepared random geometry like any other face. Explicit geometry previews retain
+  their random or selected-shape behavior.
+- **Cornell rooms:** one complete room per visit, cycling **1 → 2 → 3b → 5**.
+  Original box 3 and box 4 remain available in direct previews and the comparison viewer.
   Only the next room preloads; retired rooms release their assets. Hover to explore
   illustrated light paths and sampled colors in [Cornell Box Test](cornell-boxes.html).
   Click to lock the receiver's paths across all room faces while orbiting, even
   behind the closed walls; click again or move the mouse off the cube to unlock.
   Touch taps also pin paths while orbiting.
 - **Metallic knots:** hover near moving balls to reveal local tube cutouts;
-  click or tap a knot to reveal all its balls for three seconds.
+  click or tap a knot to toggle all its balls. Each knot-stage visit and
+  [`?scene=knots`](?scene=knots) opens with three `(p=3, q=5)` knots:
+  black metal against the light studio on the right, gold against the dark studio on
+  the left, and copper against the Venice sunset on top. Each contains six balls:
+  warm white on the right, copper on the left, and rose gold on top.
+  Knots start with their central axis facing the right cube face, then rotate
+  together on a stage-local clock that excludes loading and preparation time.
+  Ball travel uses a 5.71-second winding cycle, independent of shell rotation.
+  On stage transitions, the first right/top/left installation swaps the entire
+  prepared trio together, including visible siblings; subsequent swaps remain
+  hidden-only. A missing prepared opening scene defers the whole trio.
+  Other faces and all replacements are random. Explicit `p`/`q` preview
+  parameters override windings.
 - **Gaussian splat experiment:** a local-only preview of a [cactus scan](https://superspl.at/scene/89b4ac95)
   by [Alfredo M](https://superspl.at/user?id=quinszouls),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), on the transparent paper background.
@@ -88,17 +102,30 @@ axis, placing the open face on the right side of the cube in the starting view.
 The comparison page uses the same camera angle, including its `view=cube` layout.
 Blender front/side images remain available.
 
-Box **3b** is a preview-only subsurface study based on #3: open
+Box **3b** replaces box 3 in normal rotation with baked subsurface lighting: open
 `?scene=cornell-box3b` or choose **Box 3b** in [Cornell Box Test](cornell-boxes.html#cornell-box-3b).
 The editable `blender/cornell/candidates/cornell-box-3b.blend` uses Cycles
 random-walk scattering in both blocks. The browser reproduces its static lighting
-with a baked atlas, not real-time SSS; this study has no sampled-path overlay.
+with a baked atlas, not real-time SSS. Hover to inspect independently sampled
+light paths, including scattering inside both blocks; hidden segments are dashed.
+The saved estimator uses homogeneous isotropic RGB media and ideal dielectric
+interfaces, not Cycles BSSRDF extraction or an exact match to the rough-surface bake.
+Finite surface/volume limits discard remaining energy; the inspector discloses
+the material conversion, fixed reference view, numerical offsets, and truncation.
+On mobile it uses 512×512 portal targets without antialiasing, matching box 3;
+desktop rendering remains 1024×1024 with antialiasing.
 Rebuild with `scripts/build-cornell-candidate.py` and
 `--spec scripts/cornell-candidates/cornell-box-3b.json --samples 1024 --resolution 1024 --atlas-size 2048`.
 For a lightweight preview refresh, use the same spec with `--export-only` in
 Blender's background mode. This reuses the packed bake; 3b disables the unused
 reflection probe, so export does not run Cycles. Use `--threads 1` and reduced
 process priority when working alongside other applications.
+Regenerate its rays separately in Blender with `--python-exit-code 1 --python
+scripts/trace-cornell-candidate.py -- --source blender/cornell/candidates/cornell-box-3b.blend
+--output js/data/cornell-box-3b-paths.json --seed 7320 --samples 512
+--target-samples 2048 --receivers 500 --max-bounces 8 --max-subsurface-steps 64`.
+The tracer preserves the authored floor/block intersections: buried air-side
+receiver proposals are excluded, and internal rays still hit the embedded floor.
 
 For development instructions, debugging, deployment, and detailed feature behavior,
 see [AGENTS.md](AGENTS.md).

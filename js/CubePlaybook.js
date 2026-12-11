@@ -5,7 +5,7 @@ import { TorusKnotScene } from './scenes/TorusKnotScene.js';
 import { GaussianSplatScene } from './scenes/GaussianSplatScene.js';
 import { getCornellVariant } from './scenes/CornellVariants.js';
 
-const CORNELL_STAGE_ORDER = ['cornell-box', 'cornell-box-2', 'cornell-box-3', 'cornell-box-4', 'cornell-box-5'];
+const CORNELL_STAGE_ORDER = ['cornell-box', 'cornell-box-2', 'cornell-box-3b', 'cornell-box-5'];
 const STAGE_COOKIE = 'cube_last_stage';
 
 function readLastStage() {
@@ -55,10 +55,11 @@ class SceneAct {
   /**
    * Generate a scene for the given side index
    */
-  generateScene(sideIndex, generationIndex = 0, variant = 'cornell-box') {
+  generateScene(sideIndex, generationIndex = 0, variant = 'cornell-box', rotationClock) {
     switch (this.actType) {
       case 'colorful_geo': {
-        const config = this.sceneConfigs[sideIndex];
+        // Preserve the authored opening; hidden-face replacements stay random.
+        const config = generationIndex < 6 ? this.sceneConfigs[sideIndex] : undefined;
         if (!config) return new RandomGeometryScene({ size: 5, geometryType: this.geometryType });
 
         if (config.type === 'box') {
@@ -69,12 +70,14 @@ class SceneAct {
       }
 
       case 'knots': {
+        // Only the first six assignments use the authored trio; spares stay random.
+        const config = generationIndex < 6 ? this.sceneConfigs[sideIndex] : undefined;
         // Independent squared uniform samples favor low values for both windings.
         const p = this.knotParameters?.p ??
-          (generationIndex === 0 ? 2 : 1 + Math.floor(7 * Math.random() ** 2));
+          (config ? 3 : 1 + Math.floor(7 * Math.random() ** 2));
         const q = this.knotParameters?.q ??
-          (generationIndex === 0 ? 3 : 1 + Math.floor(7 * Math.random() ** 2));
-        return new TorusKnotScene({ size: 5, p, q });
+          (config ? 5 : 1 + Math.floor(7 * Math.random() ** 2));
+        return new TorusKnotScene({ size: 5, ...config, p, q, rotationClock });
       }
 
       case 'cornell-box':
@@ -104,8 +107,9 @@ class CubePlaybook {
       extra === undefined) || selection === 'cornell-box' || selection === 'knots' || selection === 'gsplat';
     this.sceneOverride = validSelection ? sceneType : null;
     this.cornellVariantOverride = this.sceneOverride === 'cornell-box' ?
-      getCornellVariant(cornellNumber === '3b' ? 'cornell-box-3b' :
-        cornellNumber ? CORNELL_STAGE_ORDER[Number(cornellNumber) - 1] : params.get('variant') ?? undefined).id : null;
+      getCornellVariant(cornellNumber ?
+        (cornellNumber === '1' ? 'cornell-box' : `cornell-box-${cornellNumber}`) :
+        params.get('variant') ?? undefined).id : null;
 
     let knotParameters;
     if (this.sceneOverride === 'knots' && (params.has('p') || params.has('q'))) {
@@ -123,16 +127,25 @@ class CubePlaybook {
       { type: 'box', params: { 'size': 5, 'room_hue': 219, 'geo_hue': 330 } }, // 4: Front (Blue)
       { type: 'random', params: { 'size': 5 } } // 5: Back
     ];
+    const knotSceneConfigs = [
+      { metalColor: 0x181818, environment: 'studio-small-09', backgroundRotation: [0, Math.PI, 0], ballColors: Array(6).fill(0xe4e1dc) }, // 0: Screen right
+      null,
+      { metalColor: 0xd88757, environment: 'venice-sunset', backgroundRotation: [0, Math.PI, -0.35], ballColors: Array(6).fill(0xc38b86) }, // 2: Top
+      null,
+      { metalColor: 0xffd36a, environment: 'studio-small-09', ballColors: Array(6).fill(0xd88757) }, // 4: Screen left, dark studio
+      null
+    ];
     // Remainders: 0 = knots, 1 = geometry, 2 = Cornell. Start at 1 so the
     // authored opening still leads directly to Cornell, then knots.
     this.schedule = [
-      new SceneAct('knots'),
+      new SceneAct('knots', { sceneConfigs: knotSceneConfigs }),
       new SceneAct('colorful_geo', { sceneConfigs: geometrySceneConfigs }),
       new SceneAct('cornell-box')
     ];
     // Gaussian splats are test-only: explicit URL previews, never normal rotation.
     if (this.sceneOverride) {
       this.schedule = [new SceneAct(this.sceneOverride, {
+        sceneConfigs: this.sceneOverride === 'knots' ? knotSceneConfigs : undefined,
         geometryType,
         knotParameters
       })];
@@ -167,6 +180,7 @@ class CubePlaybook {
       stageIndex,
       act,
       variant,
+      rotationClock: act.actType === 'knots' ? { startTime: null } : undefined,
       scenes: Array(6).fill(null),
       generated: 0,
       assets: null,
@@ -216,7 +230,8 @@ class CubePlaybook {
       for (let side = 0; side < count; side++) {
         await waitForIdle();
         requireActive();
-        const scene = this.getCurrentAct().generateScene(side, this.currentPool.generated++, this.currentPool.variant);
+        const scene = this.getCurrentAct().generateScene(side, this.currentPool.generated++,
+          this.currentPool.variant, this.currentPool.rotationClock);
         scenes.push(scene);
         await scene.ready;
         requireActive();
@@ -265,18 +280,30 @@ class CubePlaybook {
   }
 
   /**
-   * Transfer ownership of a fully prepared scene, or keep the installed face.
-   * Per-side slots preserve authored face configurations on every geometry visit.
+   * Transfer prepared replacements together, or leave the whole batch pending.
+   * The first authored knot face takes the right/top/left opening as one group.
+   * Initial page loads already assigned all six sides, so they skip this path.
    */
-  getSceneForSide(sideIndex) {
-    const slot = this.getCurrentAct().sceneConfigs.length ? sideIndex :
-      this.currentPool.scenes.findIndex(Boolean);
-    const scene = this.currentPool.scenes[slot];
-    if (!scene) return null;
-    this.currentPool.scenes[slot] = null;
-    this.assignSide(sideIndex);
+  getScenesForSide(sideIndex) {
+    const act = this.getCurrentAct();
+    const opening = act.actType === 'knots' && act.sceneConfigs[sideIndex] &&
+      this.needsSceneForSide(sideIndex);
+    const sides = opening ?
+      act.sceneConfigs.flatMap((config, side) => config ? [side] : []) : [sideIndex];
+    const slots = act.sceneConfigs.length ? sides : [this.currentPool.scenes.findIndex(Boolean)];
+    if (slots.some(slot => !this.currentPool.scenes[slot])) return null;
+
+    // A back face may have started animating before the opening trio arrives.
+    if (opening) this.currentPool.rotationClock.startTime = null;
+    const replacements = sides.map((side, index) => {
+      const slot = slots[index];
+      const scene = this.currentPool.scenes[slot];
+      this.currentPool.scenes[slot] = null;
+      this.assignSide(side);
+      return { sideIndex: side, scene };
+    });
     this.schedulePreparation();
-    return scene;
+    return replacements;
   }
 
   needsSceneForSide(sideIndex) {
@@ -358,7 +385,7 @@ class CubePlaybook {
         if (!isCurrent()) continue;
         await (pool.assetsLoading ?? this.prepareActAssets(pool));
         if (!isCurrent()) continue;
-        scene = pool.act.generateScene(side, pool.generated++, pool.variant);
+        scene = pool.act.generateScene(side, pool.generated++, pool.variant, pool.rotationClock);
         await scene.ready;
         if (!isCurrent()) continue;
         if (scene.isReady === false) throw new Error(`Could not load ${pool.act.actType}`);

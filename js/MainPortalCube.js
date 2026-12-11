@@ -324,21 +324,26 @@ class MainPortalCube {
       const advanceAct = this.playbook.isActComplete() && this.playbook.moveToNextAct();
       const visible = this.portal.children.map(face => face.isVisible(this.camera));
 
-      const swapIfNeeded = (isVisible, i) => {
+      // Collect pending work before installing a batch, so a later sibling
+      // cannot be queued again and overwrite its authored opening this frame.
+      visible.forEach((isVisible, i) => {
         if (!isVisible && (advanceAct || this.seen[i] || this.playbook.needsSceneForSide(i))) {
           this.pendingReplacements[i] = true;
         }
-        // Never install a new scene on a visible face, even after a slow prepare.
-        if (!isVisible && this.pendingReplacements[i]) {
-          const new_scene = this.playbook.getSceneForSide(i);
-          if (!new_scene) return;
-          this.pendingReplacements[i] = false;
-          this.portal.scenes[i].dispose?.();
-          this.portal.scenes[i] = new_scene;
-          this.portal.children[i].material.scene = new_scene;
+      });
+      visible.forEach((isVisible, i) => {
+        if (isVisible || !this.pendingReplacements[i]) return;
+        const replacements = this.playbook.getScenesForSide(i);
+        if (!replacements) return;
+        // Knot entry alone replaces visible siblings too; all later swaps
+        // remain hidden-only. Every scene in the batch is already prepared.
+        for (const { sideIndex, scene } of replacements) {
+          this.pendingReplacements[sideIndex] = false;
+          this.portal.scenes[sideIndex].dispose?.();
+          this.portal.scenes[sideIndex] = scene;
+          this.portal.children[sideIndex].material.scene = scene;
         }
-      };
-      visible.forEach(swapIfNeeded);
+      });
       this.seen = visible;
     }
 

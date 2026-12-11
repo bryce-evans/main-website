@@ -23,6 +23,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cornell_path_selection import PathCandidates, luminance, select_path_counts
+from cornell_subsurface import build_solid, receiver_in_air, sample_path as sample_subsurface_path, volume_model
 
 
 EPSILON = 0.00002
@@ -97,8 +98,9 @@ def dielectric_scatter(direction, outward_normal, ior, rng):
 def build_transport(source):
     bpy.ops.wm.open_mainfile(filepath=str(source))
     depsgraph = bpy.context.evaluated_depsgraph_get()
+    reference_camera = website_vector(bpy.data.objects["Front reference"].matrix_world.translation)
     vertices, indices, triangles = [], [], []
-    materials, objects, image_cache = {}, [], {}
+    materials, objects, image_cache, solids = {}, [], {}, {}
     emitter_indices, emitter_cdf, receiver_indices, receiver_cdf = [], [], [], []
     emitter_area = receiver_area = 0.0
     for obj in sorted(bpy.context.scene.objects, key=lambda item: item.name):
@@ -110,6 +112,7 @@ def build_transport(source):
         transform = evaluated.matrix_world
         uv_layer = mesh.uv_layers.active
         object_triangles = 0
+        object_triangle_ids = []
         for face in mesh.loop_triangles:
             material = mesh.materials[face.material_index] if face.material_index < len(mesh.materials) else None
             is_emitter = bool(obj.get("emitter", False))
@@ -117,7 +120,7 @@ def build_transport(source):
                 raise ValueError(f"Tagged object {obj.name} has a triangle without material")
             if material.name not in materials:
                 kind = material.get("transportKind", "emitter" if is_emitter else None)
-                if kind not in ("diffuse", "mirror", "glass", "glossy", "emitter"):
+                if kind not in ("diffuse", "mirror", "glass", "glossy", "subsurface", "emitter"):
                     raise ValueError(f"Missing/unsupported transportKind on {material.name}: {kind}")
                 color = rgb(material.get("transportColor", [1, 1, 1]), material.name, reflectance=True)
                 roughness = float(material.get("transportRoughness", 0 if kind in ("glass", "mirror") else 1))
@@ -125,6 +128,10 @@ def build_transport(source):
                 if not math.isfinite(ior) or ior <= 1 or not math.isfinite(roughness) or not 0 <= roughness <= 1:
                     raise ValueError(f"Invalid IOR/roughness on {material.name}")
                 materials[material.name] = {"kind": kind, "linearReflectance": color, "roughness": roughness, "ior": ior}
+                if kind == "subsurface":
+                    if "subsurfaceScale" not in material or "subsurfaceRadius" not in material:
+                        raise ValueError(f"Missing subsurface scale/radius on {material.name}")
+                    materials[material.name].update(volume_model(material["subsurfaceScale"], material["subsurfaceRadius"], color))
             model = materials[material.name]
             points = tuple(website_vector(transform @ mesh.vertices[index].co) for index in face.vertices)
             cross = (points[1] - points[0]).cross(points[2] - points[0])
@@ -155,6 +162,8 @@ def build_transport(source):
                 "emitter": is_emitter, "image": image_name,
                 "uv": [tuple(uv_layer.data[index].uv) for index in face.loops] if image_name else None,
             }
+            if model["kind"] == "subsurface":
+                triangle["solid"] = obj.name
             if is_emitter:
                 radiance = obj.get("transportRadiance", material.get("transportRadiance"))
                 if radiance is None:
@@ -163,25 +172,31 @@ def build_transport(source):
                 emitter_area += area
                 emitter_indices.append(len(triangles))
                 emitter_cdf.append(emitter_area)
-            elif model["kind"] == "diffuse":
+            elif model["kind"] == "diffuse" or (model["kind"] == "subsurface" and
+                    triangle["normal"].dot(reference_camera - sum(points, Vector()) / 3) > 0):
                 receiver_area += area
                 receiver_indices.append(len(triangles))
                 receiver_cdf.append(receiver_area)
             offset = len(vertices)
             vertices.extend(points)
             indices.append((offset, offset + 1, offset + 2))
+            object_triangle_ids.append(len(triangles))
             triangles.append(triangle)
             object_triangles += 1
         evaluated.to_mesh_clear()
+        if any(triangles[index].get("solid") is not None for index in object_triangle_ids):
+            if any(triangles[index].get("solid") != obj.name for index in object_triangle_ids):
+                raise ValueError(f"Subsurface solid {obj.name} cannot mix volume and surface materials")
+            solids[obj.name] = build_solid(obj.name, triangles, object_triangle_ids)
         objects.append({"name": obj.name, "surface": str(obj.get("surface", obj.name)), "triangles": object_triangles})
     if not emitter_indices or not receiver_indices:
         raise ValueError("Source must contain tagged emitter and diffuse receiver triangles")
     return {
         "tree": BVHTree.FromPolygons(vertices, indices, all_triangles=True),
-        "triangles": triangles, "materials": materials, "images": image_cache,
+        "triangles": triangles, "materials": materials, "images": image_cache, "solids": solids,
         "emitterIndices": emitter_indices, "emitterCdf": emitter_cdf, "emitterArea": emitter_area,
         "receiverIndices": receiver_indices, "receiverCdf": receiver_cdf, "receiverArea": receiver_area,
-        "referenceCamera": website_vector(bpy.data.objects["Front reference"].matrix_world.translation),
+        "referenceCamera": reference_camera,
         "source": {"file": source.name, "sha256": digest(source), "objects": objects, "triangles": len(triangles),
                    "coordinateTransform": "Blender world (x,y,z) -> website (x,z,-y), evaluated object matrix applied",
                    "finding": "Reconstructed candidate geometry and physical material tags, not the original Cornell dataset"},
@@ -259,9 +274,24 @@ def targeted_receivers(transport, seed):
         baked = baked_comparison(triangle, weights, transport["images"])
         if triangle["normal"].dot(camera - position) <= 0 or not visible(position, triangle_id):
             continue
+        if not receiver_in_air(triangle_id, position, transport, EPSILON):
+            continue
         pool.append((triangle_id, position, weights, baked))
     if not pool:
         raise ValueError("Targeted receiver selection requires visible actual baked mesh samples")
+    # Guarantee visible, actual surface receivers on every tagged volume,
+    # independently of the area-weighted base draw and brightness ranking.
+    for solid in transport["solids"]:
+        candidates = [entry for entry in pool if triangles[entry[0]].get("solid") == solid]
+        if not candidates:
+            raise ValueError(f"Subsurface receiver targeting requires a visible baked surface on {solid}")
+        for feature in ("subsurface-visible-bright", "subsurface-visible-separated"):
+            separated = [entry for entry in candidates if all((entry[1] - old[1]).length > .45 for old in selected)]
+            if not separated:
+                raise ValueError(f"Insufficient separated visible subsurface receivers on {solid}")
+            candidate = max(separated, key=lambda entry: luminance(entry[3])) if feature.endswith("bright") else max(
+                separated, key=lambda entry: min((entry[1] - old[1]).length for old in selected))
+            append(candidate, feature, "Actual visible baked subsurface boundary; fixed Front reference outgoing view")
 
     if glass_vertices:
         low = Vector(tuple(min(vertex[axis] for vertex in glass_vertices) for axis in range(3)))
@@ -312,10 +342,14 @@ def trace_receiver(point_id, triangle_id, position, weights, transport, args, ta
     unlit = None
     samples = args.target_samples if targeting is not None else args.samples
     receiver_kind = materials[receiver["material"]]["kind"]
-    reference_incoming = (position - transport["referenceCamera"]).normalized() if receiver_kind in ("mirror", "glossy") else None
+    reference_incoming = (position - transport["referenceCamera"]).normalized() if receiver_kind in ("mirror", "glossy", "subsurface") else None
     counters = dict(visibleConnections=0, tracedRays=0, escapedSamples=0, emitterHitSamples=0,
                     backfaceHitSamples=0, truncatedSamples=0, specularEmitterConnections=0,
                     glassReflections=0, glassTransmissions=0, totalInternalReflections=0, mirrorReflections=0)
+    if transport["solids"]:
+        counters.update(subsurfaceScatters=0, subsurfaceEntries=0, subsurfaceExits=0, subsurfaceReflections=0,
+                        subsurfaceStepLimitSamples=0, absorbedSamples=0)
+    terminations = {}
 
     def record(contribution, light, vertices, surfaces, events, sample, bounce, throughput, connection):
         if not any(contribution):
@@ -327,7 +361,9 @@ def trace_receiver(point_id, triangle_id, position, weights, transport, args, ta
             "linearRgb": contribution, "weightedRgb": [value / samples for value in contribution],
             "bounces": bounce, "sample": sample, "surfaces": [connection["emitterSurface"]] + list(reversed(surfaces)),
             "kind": "direct" if bucket == "direct" else "indirect", "transportKind": bucket,
-            "throughputRgb": throughput.copy(), "scatteringEvents": [dict(event) for event in events],
+            "throughputRgb": throughput.copy(), "scatteringEvents": [
+                {**event, "pointIndex": len(vertices) - event["receiverPointIndex"]}
+                if "receiverPointIndex" in event else dict(event) for event in events],
             "connection": connection,
         })
 
@@ -337,7 +373,11 @@ def trace_receiver(point_id, triangle_id, position, weights, transport, args, ta
         throughput = [1.0] * 3
         sample_direct, sample_indirect = [0.0] * 3, [0.0] * 3
         vertices, surfaces, events = [position], [receiver["surface"]], []
-        for bounce in range(args.max_bounces + 1):
+        if transport["solids"]:
+            sample_direct, sample_indirect, vertices, surfaces, events, throughput, termination = sample_subsurface_path(
+                position, triangle_id, incoming, transport, args, rng, counters, record, sample,
+                triangle_sample, cosine_direction, dielectric_scatter, reflect, EPSILON)
+        for bounce in (() if transport["solids"] else range(args.max_bounces + 1)):
             triangle = triangles[face_id]
             model = materials[triangle["material"]]
             normal, rho, kind = triangle["normal"], model["linearReflectance"], model["kind"]
@@ -448,16 +488,23 @@ def trace_receiver(point_id, triangle_id, position, weights, transport, args, ta
                 "surfaces": list(reversed(surfaces)), "linearRgb": [0.0] * 3, "weightedRgb": [0.0] * 3,
                 "kind": "unlit", "transportKind": "unlit", "termination": termination,
                 "sample": sample, "bounces": max(0, len(events) - 1),
-                "scatteringEvents": [dict(event) for event in events], "throughputRgb": throughput.copy(),
+                "scatteringEvents": [
+                    {**event, "pointIndex": len(vertices) - 1 - event["receiverPointIndex"]}
+                    if "receiverPointIndex" in event else dict(event) for event in events], "throughputRgb": throughput.copy(),
                 "connection": None,
             }
+        terminations[termination] = terminations.get(termination, 0) + 1
         for channel in range(3):
             direct_sum[channel] += sample_direct[channel]
             indirect_sum[channel] += sample_indirect[channel]
             value = sample_direct[channel] + sample_indirect[channel]
+            if transport["solids"] and (not math.isfinite(value) or value < 0):
+                raise ValueError(f"Invalid subsurface sample estimate at receiver {point_id}, sample {sample}")
             delta = value - mean[channel]
             mean[channel] += delta / sample
             m2[channel] += delta * (value - mean[channel])
+            if transport["solids"] and not math.isfinite(m2[channel]):
+                raise ValueError(f"Nonfinite subsurface variance at receiver {point_id}, sample {sample}")
     baked = baked_comparison(receiver, weights, transport["images"])
     result = {
         "id": point_id, "position": list(position), "normal": list(receiver_normal),
@@ -471,6 +518,7 @@ def trace_receiver(point_id, triangle_id, position, weights, transport, args, ta
         "sourceSurfaceDistance": tree.find_nearest(position)[3],
         "paths": representatives.paths() or ([unlit] if unlit is not None else []),
         "receiverKind": receiver_kind,
+        "terminationCounts": terminations,
     }
     if targeting is not None:
         result["targeting"] = targeting
@@ -478,7 +526,9 @@ def trace_receiver(point_id, triangle_id, position, weights, transport, args, ta
         result["referenceView"] = {
             "cameraPosition": list(transport["referenceCamera"]), "incomingDirection": list(reference_incoming),
             "description": "Fixed Front reference camera view; not recomputed for the current orbit camera",
-            "normalModel": "Evaluated triangle geometric normal; render sphere uses smooth shading, so reflection directions differ slightly. Geometric normals and outward ray offsets avoid smooth-normal triangle self-blocking.",
+            "normalModel": ("Evaluated outward geometric normal and ideal smooth dielectric interface; source roughness is not reproduced."
+                            if receiver_kind == "subsurface" else
+                            "Evaluated triangle geometric normal; render sphere uses smooth shading, so reflection directions differ slightly. Geometric normals and outward ray offsets avoid smooth-normal triangle self-blocking."),
         }
     return result
 
@@ -490,19 +540,31 @@ def main():
     parser.add_argument("--samples", type=int, default=512)
     parser.add_argument("--target-samples", type=int, default=2048)
     parser.add_argument("--receivers", type=int, default=500)
-    parser.add_argument("--max-bounces", type=int, default=8, help="Maximum intermediate scattering vertices, excluding receiver")
+    parser.add_argument("--max-bounces", type=int, default=8,
+                        help="Maximum intermediate surface scattering vertices, excluding receiver; volume scatterings have a separate cap")
     parser.add_argument("--seed", type=int, default=7319)
+    parser.add_argument("--max-subsurface-steps", type=int, default=64,
+                        help="Maximum volume scattering events per sample (1..256); independent of surface bounce cap")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     if args.samples < 2 or args.target_samples < 2 or args.receivers < 1 or args.max_bounces < 1:
         parser.error("Require samples and target-samples >= 2, receivers >= 1, and max-bounces >= 1")
+    if not 1 <= args.max_subsurface_steps <= 256:
+        parser.error("Require max-subsurface-steps in 1..256")
     if args.output.resolve().name == "cornell-light-paths.json":
         parser.error("Candidate transport must not overwrite the original Cornell dataset")
     transport = build_transport(args.source.resolve())
     receiver_rng = random.Random(args.seed ^ 0xC011E11)
     points = []
+    rejected_receivers = 0
     for point_id in range(args.receivers):
-        triangle_id = transport["receiverIndices"][bisect_left(transport["receiverCdf"], receiver_rng.random() * transport["receiverArea"])]
-        position, weights = triangle_sample(transport["triangles"][triangle_id], receiver_rng)
+        for _ in range(100000):
+            triangle_id = transport["receiverIndices"][bisect_left(transport["receiverCdf"], receiver_rng.random() * transport["receiverArea"])]
+            position, weights = triangle_sample(transport["triangles"][triangle_id], receiver_rng)
+            if receiver_in_air(triangle_id, position, transport, EPSILON):
+                break
+            rejected_receivers += 1
+        else:
+            raise ValueError("Cannot find an air-side receiver outside the subsurface solids")
         points.append(trace_receiver(point_id, triangle_id, position, weights, transport, args))
         if (point_id + 1) % 50 == 0:
             print(f"Traced {point_id + 1}/{args.receivers} receivers at {args.samples} samples each", flush=True)
@@ -551,6 +613,50 @@ def main():
         "bakedRgb": "Bilinear samples of actual BakedComparison image pixels at each receiver's active UV, using the stated display transform; byte sRGB images are decoded to linear before filtering, float image buffers are already linear. Byte PNG bakes clip HDR energy. Null when no comparison bake exists; never inferred from traced output",
         "bakedComparisonAvailablePoints": sum(point["bakedRgb"] is not None for point in points),
     }
+    if transport["solids"]:
+        metadata["subsurfaceHelperSha256"] = digest(Path(__file__).with_name("cornell_subsurface.py"))
+        metadata["maxSubsurfaceSteps"] = args.max_subsurface_steps
+        metadata["materialModel"] += "; homogeneous RGB isotropic participating subsurface solids with ideal dielectric boundaries"
+        metadata["receiverSampling"]["method"] = "Deterministic uniform-area diffuse and reference-front-facing subsurface base receivers plus 15 targeted actual mesh receivers, including two visible receivers per subsurface solid"
+        metadata["receiverSampling"]["subsurfaceReceivers"] = "Fixed Front reference outgoing view on actual geometric boundaries, not orbit-dependent"
+        metadata["estimator"]["subsurfaceApproximation"] = (
+            "Independent homogeneous RGB volume, NOT Cycles BSSRDF path extraction or agreement with its bake. "
+            "Authored scale*radius gives per-channel extinction mean free path in evaluated world units; "
+            "sigmaT=1/(scale*radius), sigmaS=transportColor*sigmaT, sigmaA=(1-transportColor)*sigmaT. "
+            "transportColor is single-scattering albedo, not the resulting diffuse reflectance. "
+            "Isotropic phase 1/(4*pi). Tagged IOR sets exact unpolarized Fresnel ideal smooth interfaces, "
+            "transmission throughput (etaIncident/etaTransmitted)^2; no additional surface color multiplication. "
+            "Tagged roughness is recorded but NOT modeled; no rough-interface or Cycles BSSRDF equivalence. "
+            "Non-overlapping homogeneous closed outward-oriented dielectric solids; no nested dielectric media. "
+            "Embedded opaque room surfaces remain real scattering boundaries inside the active medium.")
+        metadata["estimator"]["subsurfaceSampling"] = (
+            "At every internal flight choose an RGB extinction channel uniformly, then exponential distance. "
+            "Collision PDF=sum(sigmaT[c]*exp(-sigmaT[c]*d))/3; throughput factor=sigmaS[c]*exp(-sigmaT[c]*d)/PDF. "
+            "Boundary survival probability=sum(exp(-sigmaT[c]*d))/3; throughput factor=exp(-sigmaT[c]*d)/probability. "
+            "Implicit absorption; isotropic phase sampling cancels phase/PDF. No Russian roulette. "
+            "Internal rays query their owning solid BVH and the scene BVH, retaining the nearest real boundary, "
+            "including opaque floor surfaces embedded in a block. Reflection at embedded diffuse surfaces retains "
+            "the current medium and its coefficients; emitter NEE is disabled there. All collisions and boundaries are retained. "
+            "No straight-line volume emitter NEE through refractive interfaces: continuation samples interfaces, "
+            "then delta emitter hits or subsequent exterior diffuse NEE. This avoids double counting.")
+        metadata["estimator"]["bias"] += (
+            " Subsurface surface events count toward maxBounces independently of maxSubsurfaceSteps internal scatterings; "
+            "both discard remaining energy, producing finite-depth/step bias. All samples, including truncated and zero samples, "
+            "enter means/standard errors; terminationCounts exhausts samples. Ray offsets neglect sub-epsilon geometry. "
+            "RGB volume conversion and smooth boundary differ from the authored rough Cycles random-walk BSSRDF.")
+        metadata["estimator"]["pathMetadata"] += (
+            " Subsurface event.pointIndex indexes saved emitter-to-receiver points (termination-to-receiver for unlit). "
+            "receiverPointIndex indexes the reverse tracing order. freeFlight stores the following segment's "
+            "distance, collision flag, mixture logPdf/pdf and additional RGB throughput factor. "
+            "bounces counts ALL intermediate vertices, including internal collisions; subsurfaceScatters counts sampled phase events.")
+        metadata["receiverSampling"]["rejectedEnclosedBaseDraws"] = rejected_receivers
+        metadata["receiverSampling"]["subsurfaceOverlapHandling"] = (
+            "Uniform-area proposals reject receiver locations whose outward-offset side lies inside a tagged solid; "
+            "thus floor points buried by the authored block/floor intersection are not air-side receivers. "
+            "Area is proposal area before rejection. Internal transport still intersects the real embedded floor.")
+        metadata["source"]["subsurfaceSolids"] = [
+            {"name": name, "material": solid["material"], "volume": solid["volume"], "triangles": len(solid["triangleIds"])}
+            for name, solid in transport["solids"].items()]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"version": 2, "metadata": metadata, "points": points}, separators=(",", ":"), allow_nan=False) + "\n")
     print(json.dumps({
@@ -562,6 +668,9 @@ def main():
         "glassReflections": sum(point["glassReflections"] for point in points),
         "totalInternalReflections": sum(point["totalInternalReflections"] for point in points),
         "mirrorReflections": sum(point["mirrorReflections"] for point in points),
+        **({key: sum(point[key] for point in points) for key in (
+            "subsurfaceScatters", "subsurfaceEntries", "subsurfaceExits", "subsurfaceReflections",
+            "subsurfaceStepLimitSamples", "absorbedSamples", "truncatedSamples")} if transport["solids"] else {}),
         "representativePaths": sum(len(point["paths"]) for point in points),
         "zeroContributionPoints": sum(not any(point["linearRgb"]) for point in points),
         "maximumSurfaceDistance": max(point["sourceSurfaceDistance"] for point in points),

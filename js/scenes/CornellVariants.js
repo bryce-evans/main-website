@@ -16,10 +16,10 @@ const CORNELL_VARIANTS = Object.freeze([
     id,
     title,
     modelUrl: new URL(`../../images/cornell/${id}.glb`, import.meta.url).href,
-    dataUrl: id === 'cornell-box-3b' ? null : new URL(`../data/${id}-paths.json`, import.meta.url).href,
+    dataUrl: new URL(`../data/${id}-paths.json`, import.meta.url).href,
     environmentUrl: id === 'cornell-box-3b' ? null : new URL(`../../images/cornell/${id}-environment.exr`, import.meta.url).href,
     comparisonNote: id === 'cornell-box-3b' ?
-      'Cycles random-walk subsurface scattering in both blocks. Browser: baked scattered illumination on opaque 3D geometry, not real-time SSS. Static lighting; no sampled-path overlay.' : ''
+      'Cycles random-walk subsurface bake on opaque browser geometry, not real-time SSS. Saved paths independently sample homogeneous isotropic RGB volume transport in the tagged blocks, with ideal dielectric interfaces instead of rough boundaries; internal vertices are retained. Material approximation and finite-step truncation bias differ from Cycles BSSRDF transport; these are not extracted Cycles paths or an exact match to the bake.' : ''
   }))
 ]);
 

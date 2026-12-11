@@ -61,6 +61,6 @@
     "Both blocks use a rough Cycles random-walk BSSRDF on closed solids, not alpha blending, thin-sheet transmission or a surface blur.",
     "The browser uses a Cycles combined illumination bake, including scattered exit radiance and indirect room lighting, exported as opaque unlit materials with the same AgX display transform as the references.",
     "This static-lighting approximation supports orbiting the full geometry, not dynamic relighting or real-time volumetric transport. No specular coat is authored; emitter bloom is not simulated.",
-    "Preview-only: excluded from the normal 1-5 cycle. No sampled-path overlay: the independent surface tracer does not support BSSRDF transport, and box 3 paths would misrepresent this scene."
+    "Replaces box 3 in the normal Cornell cycle; original box 3 remains available in direct previews. Saved paths independently sample homogeneous isotropic RGB volume transport in the actual tagged blocks, retaining internal vertices and embedded floor intersections. Ideal dielectric interfaces, artistic coefficient conversion, numerical offsets and finite-step truncation differ from the rough Cycles BSSRDF bake; paths are not extracted from Cycles or reused from box 3."
   ]
 }

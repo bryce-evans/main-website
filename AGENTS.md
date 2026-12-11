@@ -82,7 +82,7 @@ Paths below are relative to the repository root.
 | `?scene=colorful_geo` | Random procedural shapes |
 | `?scene=colorful_geo.cone` | One shape: `box`, `cone`, `dodecahedron`, `icosahedron`, `tetrahedron`, or `torus` |
 | `?scene=cornell-box1` through `?scene=cornell-box5` | Pin the corresponding Cornell room; box 1 is the original |
-| `?scene=cornell-box3b` | Preview-only subsurface study based on #3; baked lighting, no path overlay |
+| `?scene=cornell-box3b` | Subsurface room used in normal rotation; baked lighting and independently sampled volume paths |
 | `?scene=cornell-box` | Shared original Cornell room, viewed from above and to the right |
 | `?scene=cornell-box&variant=cornell-box-2` | Cornell candidate; IDs `cornell-box-2` through `cornell-box-5` |
 | `?scene=knots` | Random metallic knots |
@@ -96,8 +96,13 @@ Append `&view=cube` to the Cornell preview for the viewer's cube-only layout.
 Numbered Cornell selectors load only that room's package and take precedence over
 `variant` when both parameters are supplied. Digits 1–5 and the explicit `3b` study
 are valid; other numbered selectors fall back to the normal playbook.
-Box 3b also accepts `variant=cornell-box-3b`; it never enters the normal 1–5 cycle.
+Box 3b also accepts `variant=cornell-box-3b`; it replaces box 3 in normal rotation.
 Its Cycles BSSRDF bake is static illumination, not real-time subsurface transport.
+Its saved paths retain interior scattering vertices and use an explicitly
+approximate homogeneous RGB medium with ideal dielectric boundaries, not Cycles
+BSSRDF extraction. Keep that distinction visible in the overlay and inspector.
+Box 3b uses the same mobile portal profile as box 3: 512×512 without antialiasing;
+desktop remains 1024×1024 with antialiasing.
 
 Gaussian splats are test-only and never enter normal rotation or its preload pools.
 For local testing, copy the authorized cactus PLY to
@@ -120,8 +125,11 @@ excluded from Git; its attribution is in the adjacent `license.txt`.
   The reveal window must still qualify and the next six scenes must be prepared.
 - Count loaded scenes once per face assignment, not generation or repeated views.
   The automatic intro does not count; user orbit cancels it immediately.
-- Never replace a visible face or install an unprepared scene. If preparation
-  falls behind, retain the old face until its replacement is ready and hidden.
+- Never install an unprepared scene. Replacements are hidden-only except for
+  knot-stage entry: installing the first authored right/top/left face installs
+  that whole prepared trio together, including visible siblings. This happens
+  once per visit; later replacements are random and hidden-only. If any opening
+  scene is unavailable, retain the whole old trio until all three are ready.
 - `MainPortalCube.ready` gates publication of only the installed opening scenes.
   Preparation includes interaction setup, compilation, a real portal warm draw,
   and a GPU fence—not just asset download. No Cornell or knot assets block the
@@ -134,9 +142,11 @@ excluded from Git; its attribution is in the adjacent `license.txt`.
   entering knots prepares colorful geometry, and so on. Promote prepared pools;
   never construct scenes in swaps. Pinned previews prepare only their own family.
   Cancelled work cannot publish; background failures leave the displayed cube usable.
-- Each Cornell visit uses one variant, cycling **1 → 2 → 3 → 4 → 5**. Preload only
-  the upcoming visit's package, not all variants. Shared packages survive until
-  their final pool/scene lease releases. Preserve original preparation errors.
+- Each Cornell visit uses one variant, cycling **1 → 2 → 3b → 5**. Original box 3
+  and box 4 remain available in explicit previews and the comparison viewer, but
+  never normal rotation or its preload pools. Preload only the upcoming visit's package, not
+  all variants. Shared packages survive until their final pool/scene lease
+  releases. Preserve original preparation errors.
 
 ### Interaction and rendering
 
@@ -179,6 +189,7 @@ excluded from Git; its attribution is in the adjacent `license.txt`.
 | Edit/rebuild candidate rooms | `scripts/cornell-candidates/`, `scripts/build-cornell-candidate.py`, `blender/cornell/candidates/` |
 | Validate authored frames and exported GLBs | `scripts/cornell_frame_geometry.py` |
 | Regenerate original / candidate transport data | `scripts/trace-cornell-light-paths.py`, `scripts/trace-cornell-candidate.py` |
+| Approximate 3b volume transport and closed-solid validation | `scripts/cornell_subsurface.py` |
 | Select representative sampled trajectories | `scripts/cornell_path_selection.py` |
 | Original runtime model / candidate assets | `webgl-portals/examples/rsc/models/cornell-box.glb`, `images/cornell/` |
 
