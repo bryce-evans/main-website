@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Knot Shading Comparison</title>
+  <link rel="icon" href="images/favicon.ico">
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      color: #e8e9ed;
+      background: #15171c;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+    }
+
+    main {
+      max-width: 1500px;
+      margin: auto;
+      padding: 24px;
+    }
+
+    h1 {
+      margin-top: 0;
+    }
+
+    p {
+      line-height: 1.5;
+    }
+
+    a {
+      color: #bdd5ff;
+    }
+
+    button,
+    select,
+    input {
+      font: inherit;
+    }
+
+    button,
+    select {
+      color: inherit;
+      background: #232730;
+      border: 1px solid #606878;
+      border-radius: 5px;
+      padding: 8px;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 3px solid #bdd5ff;
+      outline-offset: 3px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .toolbar label {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    article {
+      min-width: 0;
+      border: 1px solid #424856;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    article header {
+      padding: 14px;
+      background: #232730;
+    }
+
+    article h3 {
+      margin: 0 0 6px;
+    }
+
+    article p {
+      margin: 0;
+    }
+
+    iframe {
+      display: block;
+      width: 100%;
+      height: 590px;
+      border: 0;
+      background: white;
+    }
+
+    #experiments {
+      position: relative;
+      margin-top: 16px;
+      touch-action: none;
+    }
+
+    #experiments canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #experiments article {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      pointer-events: none;
+    }
+
+    #experiments article header {
+      flex: 1;
+    }
+
+    .view {
+      aspect-ratio: 1;
+      flex-shrink: 0;
+    }
+
+    .stats {
+      font-family: ui-monospace, monospace;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+
+    #status {
+      min-height: 1.5em;
+    }
+
+    #status[data-error="true"] {
+      color: #ffb4b4;
+    }
+
+    details {
+      margin-top: 28px;
+    }
+
+    summary {
+      cursor: pointer;
+      font-size: 1.3rem;
+      font-weight: bold;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    @media (max-width: 700px) {
+      main {
+        padding: 16px;
+      }
+
+      .grid {
+        grid-template-columns: 1fr;
+      }
+
+      iframe {
+        height: 520px;
+      }
+    }
+
+  </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "./webgl-portals/modules/three.js/build/three.module.js",
+      "three/addons/": "./webgl-portals/modules/three.js/examples/jsm/"
+    } }
+  </script>
+</head>
+
+<body>
+  <main>
+    <h1>Knot Shading Comparison</h1>
+    <p>Live production and local pages below; controlled local experiments here. No changes to the homepage or production renderer.</p>
+    <div class="toolbar">
+      <label>Preset
+        <select id="preset">
+          <option value="7,1">Tight winding (7, 1)</option>
+          <option value="3,1">Lower winding (3, 1)</option>
+          <option value="6,2">Repeated curve (6, 2 → 3, 1)</option>
+          <option value="2,3">Classic knot (2, 3)</option>
+        </select>
+      </label>
+      <label>p <select id="p" aria-label="Winding p"></select></label>
+      <label>q <select id="q" aria-label="Winding q"></select></label>
+      <label>Environment
+        <select id="environment">
+          <option value="studio-small-09">Studio</option>
+          <option value="deep-space">Deep space</option>
+        </select>
+      </label>
+      <button id="front" type="button">Front / reset zoom</button>
+      <button id="angled" type="button">Angled / reset zoom</button>
+      <label><input id="wireframe" type="checkbox"> Wireframe</label>
+    </div>
+    <p id="status" role="status">Loading comparison assets…</p>
+    <h2>Controlled comparisons</h2>
+    <p>Drag any view to orbit all four; scroll or pinch to zoom. Same gold material, reflection map, camera, and frozen pose. Balls and cutouts are hidden to isolate the shell. These render directly, not through portal render targets.</p>
+    <div id="experiments" class="grid" aria-label="Synchronized knot shading experiments">
+      <article>
+        <header>
+          <h3>Current local geometry · smooth</h3>
+          <p>Actual local scene and geometry; smooth shading is already enabled.</p>
+          <p class="stats"></p>
+        </header>
+        <div class="view" aria-label="Current smooth-shaded knot"></div>
+      </article>
+      <article>
+        <header>
+          <h3>Flat shading · diagnostic reference</h3>
+          <p>Same geometry with flatShading = true. Not a proposed fix.</p>
+          <p class="stats"></p>
+        </header>
+        <div class="view" aria-label="Flat-shaded reference knot"></div>
+      </article>
+      <article>
+        <header>
+          <h3>Fix A · more longitudinal segments</h3>
+          <p>192 × max(p, q) segments; original winding and 32 radial segments.</p>
+          <p class="stats"></p>
+        </header>
+        <div class="view" aria-label="Higher density smooth-shaded knot"></div>
+      </article>
+      <article>
+        <header>
+          <h3>Fix B · reduce repeats, then add segments</h3>
+          <p>Divide p and q by their GCD, then use the same density rule. Same as A for coprime windings. Shell-only experiment, not a ball/cutout migration.</p>
+          <p class="stats"></p>
+        </header>
+        <div class="view" aria-label="Reduced winding smooth-shaded knot"></div>
+      </article>
+    </div>
+    <details id="live" open>
+      <summary>Production now / local now</summary>
+      <p>These are the real pages, not reconstructed snapshots. Both receive the selected p/q. Their random colors, environments, animation, and camera are <strong>not synchronized</strong>; the controls above affect only the experiments, except p/q. Click inside a preview, then press <strong>D</strong> and <strong>1</strong> for its isolated debug view, or <strong>0</strong> for the cube. Open separately if embedding is blocked.</p>
+      <div class="grid">
+        <article>
+          <header>
+            <h3>Production now</h3><a id="prod-link" target="_blank" rel="noopener">Open bryce.me preview</a>
+          </header>
+          <iframe id="prod" title="Live production knot preview" loading="lazy"></iframe>
+        </article>
+        <article>
+          <header>
+            <h3>Local now</h3><a id="local-link" target="_blank" rel="noopener">Open this server's preview</a>
+          </header>
+          <iframe id="local" title="Live local knot preview" loading="lazy"></iframe>
+        </article>
+      </div>
+    </details>
+    <p>Candidate settings are diagnostic, not an optimized production quality budget. Compare (7, 1) for density and (6, 2) for redundant traversal. Smooth normals cannot curve triangle silhouettes or remove tube self-intersections.</p>
+  </main>
+  <script type="module" src="js/KnotComparison.js"></script>
+</body>
+
+</html>

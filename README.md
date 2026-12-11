@@ -97,6 +97,12 @@ npm run serve
 
 Open **http://127.0.0.1:8000/**. No build step is required.
 
+Open [Knot Shading Comparison](knot-shading.html) for live production/local
+previews and synchronized shell-only experiments: current smooth shading, a flat
+reference, higher tessellation, and reduced repeated windings. Drag to orbit all
+experiments; use `(7, 1)` for density and `(6, 2)` for repeated traversal.
+Live previews share winding parameters; rotations and random replacements are not synchronized.
+
 Cornell previews (`?scene=cornell-box`, `?scene=cornell-box1` through
 `cornell-box5`, or `?scene=cornell-box3b`) skip the intro turn and start at the
 normal cube's resting camera angle. Rooms are rotated 90° around the vertical
