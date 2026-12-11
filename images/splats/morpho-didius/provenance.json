@@ -1,0 +1,195 @@
+{
+  "title": "Morpho Didius",
+  "author": "danylyon (Dany Bittel)",
+  "sourceUrl": "https://superspl.at/scene/5a0f9818",
+  "sourceManifestUrl": "https://d28zzqy0iyovbz.cloudfront.net/5a0f9818/v1/lod-meta.json",
+  "permission": "User confirmed permission to download and rehost. Source page disables public downloads and supplies no public license. This is not a general redistribution license.",
+  "sourceDownloads": {
+    "enabled": false,
+    "license": null
+  },
+  "conversion": {
+    "tool": "@playcanvas/splat-transform@3.13.1",
+    "format": "SPZ v3",
+    "lod": 0,
+    "decimation": false,
+    "shDegree": 3,
+    "model": "antialiased",
+    "note": "SPZ conversion quantizes attributes per the SPZ format; all source LOD0 Gaussians and SH3 are retained.",
+    "command": "splat-transform --spz-version 3 source.sog output.spz"
+  },
+  "totalGaussians": 4903992,
+  "totalBytes": 136616609,
+  "chunks": [
+    {
+      "file": "0_0.spz",
+      "sizeBytes": 17276676,
+      "count": 616702,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "2ed49d96afbe3fb796b249a8290a205abc233e7fe04a8d63f63c6cfe57ad9e8b"
+    },
+    {
+      "file": "0_1.spz",
+      "sizeBytes": 16856609,
+      "count": 599855,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "242f58fadaab711b8f1fdaaa3116170d16acd1d79f59ddf697f39c8e43eced03"
+    },
+    {
+      "file": "0_2.spz",
+      "sizeBytes": 16960220,
+      "count": 622508,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "da246eb22ac6c61192197fc8e71256c03d374555c171ab2ce142f899804130f3"
+    },
+    {
+      "file": "0_3.spz",
+      "sizeBytes": 16638940,
+      "count": 597668,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "0584251bef527c15e15d9917d620337e38b49ef7b993d915723b1453fcd7c3a2"
+    },
+    {
+      "file": "0_4.spz",
+      "sizeBytes": 16786170,
+      "count": 601774,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "152dc001baf29825964dbe1b4368cbefaf17b6c1a7284894f714794a83c851c2"
+    },
+    {
+      "file": "0_5.spz",
+      "sizeBytes": 17071221,
+      "count": 625855,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "70507e601d01f750c90b219bf86ff2e7b4e6b6627b0c27003f600d2b8e701b12"
+    },
+    {
+      "file": "0_6.spz",
+      "sizeBytes": 16956548,
+      "count": 614119,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "8792a91022547844aaf3609b1e0c66a4c01f0336e3980691e0be7812361a280c"
+    },
+    {
+      "file": "0_7.spz",
+      "sizeBytes": 15608243,
+      "count": 542658,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "a77b22a5b2091cbc8c001f26ec53547b7b4b66d56bdaa24774e0f7617743364d"
+    },
+    {
+      "file": "0_8.spz",
+      "sizeBytes": 2461982,
+      "count": 82853,
+      "shDegree": 3,
+      "fractionalBits": 12,
+      "flags": 1,
+      "sha256": "08d9dd281b422e42487a67dfb0073376519a8ffba34a5be8cec195ba02ca156a"
+    }
+  ],
+  "sourceViewerSettings": {
+    "version": 2,
+    "tonemapping": "none",
+    "highPrecisionRendering": true,
+    "background": {
+      "color": [
+        0.10980392156862745,
+        0.12156862745098039,
+        0.1411764705882353
+      ]
+    },
+    "postEffectSettings": {
+      "sharpness": {
+        "enabled": true,
+        "amount": 0.18
+      },
+      "bloom": {
+        "enabled": true,
+        "intensity": 0.05,
+        "blurLevel": 3
+      },
+      "grading": {
+        "enabled": true,
+        "brightness": 1.2,
+        "contrast": 1,
+        "saturation": 1,
+        "tint": [
+          1,
+          1,
+          1
+        ]
+      },
+      "vignette": {
+        "enabled": true,
+        "intensity": 0.15,
+        "inner": 0.4,
+        "outer": 1.67,
+        "curvature": 1
+      },
+      "fringing": {
+        "enabled": false,
+        "intensity": 0.5
+      }
+    },
+    "animTracks": [],
+    "cameras": [
+      {
+        "initial": {
+          "position": [
+            -0.7148002982139587,
+            9.464710235595703,
+            12.527593612670898
+          ],
+          "target": [
+            0.050787191304764834,
+            -0.7130303033070646,
+            1.4862006654224
+          ],
+          "fov": 55
+        }
+      }
+    ],
+    "annotations": [],
+    "startMode": "default"
+  },
+  "sourceBounds": {
+    "min": [
+      -462.9468,
+      -5.717569,
+      -13.30499
+    ],
+    "max": [
+      1433.163,
+      1372.187,
+      6074.045
+    ]
+  },
+  "mainClusterBounds": {
+    "min": [
+      -8.546374,
+      -5.717569,
+      -13.30499
+    ],
+    "max": [
+      9.266647,
+      4.169708,
+      3.852731
+    ]
+  }
+}
