@@ -53,7 +53,7 @@ Paths below are relative to the repository root.
 |---|---|
 | Homepage markup, links, social-preview metadata | `index.html` |
 | Shared typography/footer; homepage and touch-panel layout | `css/base.css`, `css/home.css` |
-| Page startup, layout, and events | `js/main.js` |
+| Page startup and history-restoration events | `js/main.js` |
 | Camera, renderer, intro turn, scene preparation, debug views | `js/MainPortalCube.js` |
 | Stage sequence, reveal tracking, preload pools, URL scene selection | `js/CubePlaybook.js` |
 | Desktop/mobile scene render profiles | `js/SceneRenderConfig.js` |

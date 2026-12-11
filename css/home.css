@@ -43,6 +43,7 @@
 }
 
 #cube-stage {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) min(62.4%, 33.6em) minmax(0, 1fr);
   align-items: start;
@@ -74,6 +75,8 @@
 }
 
 .cornell-panel {
+  /* Keep panel content from changing the reserved cube row's height. */
+  position: absolute;
   grid-column: 3;
   grid-row: 1;
   display: grid;
@@ -205,11 +208,33 @@
   opacity: 0;
 }
 
+/* Keep fallback and downloaded font metrics from moving the footer. */
+#title-name {
+  line-height: 1.375;
+}
+
+#title-name h1 {
+  line-height: 1.2;
+}
+
+/* Reserve the loaded layout before the WebGL module graph starts executing. */
+.title.section {
+  display: grid;
+  grid-template-rows: minmax(32px, 1fr) auto minmax(32px, 1fr);
+  min-height: calc(100vh - (8em - 9px));
+}
+
 .title.section-content {
-  position: absolute;
+  position: relative;
+  grid-area: 2 / 1;
   z-index: 2;
-  top: calc(50% - 320px);
-  top: max(0, 50% - 320px);
+}
+
+.title.section>.footer {
+  grid-area: 3 / 1;
+  /* Match the diagonal's viewport floor without overlapping the title. */
+  top: max(32px, calc(100% - 18px));
+  bottom: auto;
 }
 
 .cube-only #title-name,
@@ -222,11 +247,13 @@
 .cube-only .title.section {
   min-height: 100vh;
   display: grid;
+  grid-template-rows: auto;
   align-items: center;
 }
 
 .cube-only .title.section-content {
   position: static;
+  grid-area: 1 / 1;
 }
 
 #debug_uvs {
@@ -269,7 +296,6 @@
 
 @media only screen and (hover: none) and (pointer: coarse) {
   #cube-stage {
-    position: relative;
     grid-template-columns: minmax(0, 1fr) minmax(0, 92%) minmax(0, 1fr);
     gap: 8px;
   }

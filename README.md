@@ -54,6 +54,8 @@ graphics, photography, and an interactive WebGL portal cube.
   rendered frame is ready. Next-stage downloads start immediately, but spare-scene
   construction and GPU warm-up wait until the intro ends or user orbit interrupts it.
   Preparation uses the main thread and shared WebGL context, not a Web Worker.
+  CSS reserves the cube/title layout and positions the angled footer before scripts
+  or web fonts load, avoiding a startup layout jump.
 - **Portfolio content:** résumé, photography and social links, and standalone writing.
 - **Broken-link cube:** [404.html](404.html) keeps the opening's
   three lit rooms empty. The large cube jolts 15° clockwise over 120 ms as the

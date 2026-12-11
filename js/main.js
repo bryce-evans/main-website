@@ -1,26 +1,7 @@
 import { MainPortalCube } from './MainPortalCube.js';
 
-// Keep the angled footer below the title, including on short viewports.
-function layoutPage() {
-  if (document.documentElement.classList.contains('cube-only')) return;
-  const footerHeight = $('.footer').height() * 2 - 9;
-  const title = $('.title.section-content');
-  // Ignore any desktop panel overflow when centering the canvas.
-  const panelHeight = Math.max(0, $('#cube-stage').height() - $('#cube-canvas').height());
-  const top = Math.max(32, ($('.title.section').height() - footerHeight) / 2 - (title.height() - panelHeight) / 2);
-  title.css('top', top + 'px');
-  const contentBottom = document.getElementById('title-name').getBoundingClientRect().bottom + window.scrollY;
-  // The diagonal's transparent upper area permits a tighter short-screen floor.
-  $('.footer').css('top', Math.max($(window).height() - footerHeight - 18, contentBottom - 32));
-}
-
 $(document).ready(() => {
-  $(window).on('resize', layoutPage);
-
   const target = document.getElementById('cube-canvas');
-  layoutPage();
-  document.fonts.ready.then(layoutPage);
-  new ResizeObserver(layoutPage).observe(document.querySelector('.title.section-content'));
   // Preparation errors leave the rest of the page usable, never an empty cube.
   $('#title-name').animate({ opacity: '1' }, 600);
   async function startCube() {
