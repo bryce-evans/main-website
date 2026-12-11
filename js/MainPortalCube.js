@@ -7,6 +7,8 @@ import { PortalHoverManager } from './interactions/PortalHoverManager.js';
 import { OrbitGestureRecovery } from './interactions/OrbitGestureRecovery.js';
 import { CubePlaybook } from './CubePlaybook.js';
 
+const RESTING_CAMERA_AZIMUTH = 0.62;
+
 // Resume after a paint, not in the animation callback's microtask checkpoint.
 function waitForPreparationFrame() {
   return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -66,14 +68,13 @@ class MainPortalCube {
     // at Cornell's shallow floor/frame joins, making fitted corners flicker.
     const camera = new THREE.OrthographicCamera(width / -cam_size, width / cam_size, height / cam_size, height / -cam_size, 1, 50);
 
-    // Compensate for initial turn
-    camera.position.set(8.6, 5.3, 12.2);
-    // Comparison views favor the rotated opening, with the left wall and
-    // ceiling visible. Standalone Cornell previews retain their existing angle.
-    if (this.cornellDemo) {
-      if (params.get('view') === 'cube') camera.position.set(18, 5.2, 7);
-      else camera.position.set(8, 5.2, 16);
-    }
+    // Previews that skip the intro start at the normal cube's resting angle.
+    const orbitRadius = Math.hypot(8.6, 12.2);
+    camera.position.set(
+      Math.cos(RESTING_CAMERA_AZIMUTH) * orbitRadius,
+      5.3,
+      Math.sin(RESTING_CAMERA_AZIMUTH) * orbitRadius
+    );
     camera.lookAt(new THREE.Vector3(0, 0, 0));
     this.camera = camera;
 
@@ -355,7 +356,7 @@ class MainPortalCube {
       if (!intro_complete) {
         const elapsed = start_time === null ? 0 : Math.max(0, time_ms - start_time);
         const progress = 1 - Math.min(elapsed / turn_time, 1);
-        const angle = progress * progress * progress * turn_angle + 0.62;
+        const angle = progress * progress * progress * turn_angle + RESTING_CAMERA_AZIMUTH;
         camera.position.x = Math.cos(angle) * distance;
         camera.position.z = Math.sin(angle) * distance;
         camera.lookAt(0, 0, 0);

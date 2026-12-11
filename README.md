@@ -81,12 +81,12 @@ npm run serve
 
 Open **http://127.0.0.1:8000/**. No build step is required.
 
-Cornell previews (`?scene=cornell-box` or `?scene=cornell-box1` through
-`cornell-box5`) skip the intro turn. Rooms are rotated 90° around the vertical
+Cornell previews (`?scene=cornell-box`, `?scene=cornell-box1` through
+`cornell-box5`, or `?scene=cornell-box3b`) skip the intro turn and start at the
+normal cube's resting camera angle. Rooms are rotated 90° around the vertical
 axis, placing the open face on the right side of the cube in the starting view.
-The comparison page opens each selected room in its interactive view, resetting
-to a front-left angle that favors the opening and shows the ceiling. Blender
-front/side images remain available; standalone homepage previews keep their angle.
+The comparison page uses the same camera angle, including its `view=cube` layout.
+Blender front/side images remain available.
 
 Box **3b** is a preview-only subsurface study based on #3: open
 `?scene=cornell-box3b` or choose **Box 3b** in [Cornell Box Test](cornell-boxes.html#cornell-box-3b).
