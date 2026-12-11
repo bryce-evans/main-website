@@ -10,9 +10,11 @@
   <style>
     .error-page {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: 1fr auto;
       min-height: 100vh;
       min-height: 100svh;
+      min-height: 100dvh;
     }
 
     main {
@@ -48,7 +50,7 @@
       z-index: 1;
       display: grid;
       gap: 1rem;
-      width: 400px;
+      width: min(100%, 400px);
       text-align: left;
       margin: 0 auto;
     }
