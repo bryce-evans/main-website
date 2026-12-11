@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Page not found | Bryce Evans</title>
+  <link rel="icon" href="/images/favicon.ico">
+  <link rel="stylesheet" href="/css/base.css">
+  <style>
+    .error-page {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      min-height: 100vh;
+      min-height: 100svh;
+    }
+
+    main {
+      display: grid;
+      place-items: center;
+      padding: 2rem 24px;
+      text-align: center;
+    }
+
+    .message {
+      position: relative;
+      width: min(100%, 480px);
+    }
+
+    .cube-stage {
+      width: min(100%, 480px, 65vh);
+      aspect-ratio: 4 / 3;
+      margin: 0 auto 1rem;
+    }
+
+    .broken-cube {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: min(800px, calc(100vw - 48px));
+      height: 100%;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .error-copy {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      gap: 1rem;
+      width: 240px;
+      text-align: left;
+      margin: 0 auto;
+    }
+
+    .broken-cube canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .message h1 {
+      font-size: clamp(48px, 8vw, 72px);
+      margin: 0;
+    }
+
+    .error-copy p {
+      margin: 0;
+    }
+
+    .message a:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 5px;
+    }
+
+    .error-page .footer {
+      position: relative;
+      min-height: 0;
+      height: calc(var(--clip-padding) * 2 + 4rem);
+      margin: 0;
+      padding: 0;
+    }
+
+  </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "/webgl-portals/modules/three.js/build/three.module.js"
+    } }
+  </script>
+</head>
+
+<body class="error-page">
+  <main>
+    <div class="message" id="notfound">
+      <div class="cube-stage" aria-hidden="true"></div>
+      <div class="broken-cube" role="img" aria-label="An empty portal cube. Its colorful inner cube is knocked to the right, falls to an invisible floor beside the Home link, then bounces and rolls to rest.">
+      </div>
+      <div class="error-copy">
+        <h1>404</h1>
+        <p class="subtitle">Page not found</p>
+        <p><a id="home-link" href="/">Return home</a></p>
+      </div>
+    </div>
+  </main>
+  <div class="section footer striped blue diagonal-top-only" aria-hidden="true"></div>
+  <script type="module">
+    import { mountBrokenCube } from '/js/BrokenCube.js';
+
+    mountBrokenCube(
+      document.querySelector('.broken-cube'),
+      document.querySelector('.cube-stage'),
+      document.getElementById('home-link')
+    ).catch(error => {
+      document.querySelector('.broken-cube').hidden = true;
+      console.error('Could not render the broken cube:', error);
+    });
+
+  </script>
+</body>
+
+</html>
