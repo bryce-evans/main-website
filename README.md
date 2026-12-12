@@ -18,8 +18,9 @@ graphics, photography, and an interactive WebGL portal cube.
   neither read nor update this history. Missing, invalid, or old named cookies
   restart at the first-visit opening.
 - **Playful geometry:** bouncing cubes, falling cone faces, spiking polyhedra,
-  and rippling toruses respond to the pointer. A subtle rear fill keeps their
-  back faces readable while preserving the stronger front lighting.
+  and rippling toruses respond to the pointer. Random scenes use the selected
+  **restrained background + neutral fill** lighting: room-hue accents mixed with
+  white, a dominant neutral key, weaker opposing fill, and white ambient.
   Each normal colorful-geometry cycle reuses the opening's three authored cube
   configurations and blue lighting on the right, top, and front faces; the other
   three faces remain random. Explicit geometry previews retain their random or
@@ -82,6 +83,17 @@ npm run serve
 ```
 
 Open **http://127.0.0.1:8000/**. No build step is required.
+
+Open [Geometry Lighting Comparison](geometry-lighting.html) to compare the former
+random-scene lights, the opening's blue rig, background/random accents, and two
+restrained neutral-fill alternatives. A separate contrast-preserving random rig
+keeps saturated accents but uses bounded directional lighting and low ambient;
+the original random rig remains beside it as a reference. Seeded palettes and
+shared geometry keep all cards matched; switch between the real portal cube
+and isolated rooms.
+The homepage and the selected **restrained background + neutral fill** card share
+one lighting implementation; the three authored opening scenes keep their blue
+rig. The page URL preserves the seed, palette, shape, and selected room.
 
 Cornell previews (`?scene=cornell-box` or `?scene=cornell-box1` through
 `cornell-box5`) skip the intro turn. Rooms are rotated 90° around the vertical

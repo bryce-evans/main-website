@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Geometry Lighting Comparison</title>
+  <link rel="icon" href="images/favicon.ico">
+  <link rel="stylesheet" href="css/base.css">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    main {
+      max-width: 1500px;
+      margin: auto;
+      padding: 24px;
+    }
+
+    h1 {
+      font-size: clamp(26px, 4vw, 42px);
+      margin: 0;
+    }
+
+    p {
+      line-height: 1.5;
+    }
+
+    button,
+    select,
+    input {
+      font: inherit;
+      padding: 6px;
+    }
+
+    input {
+      width: 7em;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 3px solid #007eaa;
+      outline-offset: 3px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin: 12px 0;
+    }
+
+    #experiments {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      touch-action: none;
+    }
+
+    #experiments canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    article {
+      position: relative;
+      min-width: 0;
+      border: 1px solid #94a6ad;
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      pointer-events: none;
+    }
+
+    article header {
+      padding: 12px;
+      flex: 1;
+      background: #ffffffb3;
+    }
+
+    article h2 {
+      font: bold 18px 'Open Sans', sans-serif;
+      margin: 0;
+    }
+
+    article p {
+      font-size: 14px;
+      margin: 6px 0 0;
+    }
+
+    .view {
+      aspect-ratio: 1;
+      flex-shrink: 0;
+    }
+
+    #palettes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      padding-left: 24px;
+      font-size: 14px;
+    }
+
+    .swatch {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      margin: 0 4px;
+      border: 1px solid #333;
+    }
+
+    #status[data-error="true"] {
+      color: #a41212;
+    }
+
+    @media (max-width: 1000px) {
+      #experiments {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 600px) {
+      main {
+        padding: 16px;
+      }
+
+      #experiments {
+        grid-template-columns: 1fr;
+      }
+    }
+
+  </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "./webgl-portals/modules/three.js/build/three.module.js",
+      "three/addons/": "./webgl-portals/modules/three.js/examples/jsm/"
+    } }
+  </script>
+</head>
+
+<body>
+  <main>
+    <h1>Geometry Lighting Comparison</h1>
+    <p>Same six shapes, material colors, camera, and exposure in every card. Only lighting changes. The homepage now uses <strong>Restrained background + neutral fill</strong> for random geometry; the authored opening keeps its blue lights.</p>
+    <div class="toolbar">
+      <label>Seed <input id="seed" type="number" min="0" max="4294967295" step="1" value="42"></label>
+      <button id="reroll" type="button">Next random set</button>
+      <label>Palette
+        <select id="palette">
+          <option value="random">Random complementary pairs</option>
+          <option value="sweep">Hue wheel stress test</option>
+          <option value="opening">Opening's three color pairs</option>
+        </select>
+      </label>
+      <label>Shape <select id="shape">
+          <option value="mixed">All six shapes</option>
+        </select></label>
+    </div>
+    <div class="toolbar">
+      <label>View
+        <select id="view">
+          <option value="cube">Portal cube</option>
+          <option value="0">Isolated 1 · right</option>
+          <option value="1">Isolated 2 · left</option>
+          <option value="2">Isolated 3 · top</option>
+          <option value="3">Isolated 4 · bottom</option>
+          <option value="4">Isolated 5 · front</option>
+          <option value="5">Isolated 6 · back</option>
+        </select>
+      </label>
+      <button id="front" type="button">Front</button>
+      <button id="angled" type="button">Angled / reset</button>
+      <a id="permalink" href="geometry-lighting.html">Link to this set</a>
+      <a href="/?scene=colorful_geo">Homepage with selected lighting</a>
+    </div>
+    <p id="status" role="status">Preparing lighting experiments…</p>
+    <div id="experiments" aria-label="Synchronized geometry lighting comparisons">
+      <article>
+        <header>
+          <h2>Previous random lighting</h2>
+          <p>White key + white rear fill, weak blue overhead, white ambient. The former homepage baseline, not the opening rig.</p>
+        </header>
+        <div class="view" aria-label="Previous lighting"></div>
+      </article>
+      <article>
+        <header>
+          <h2>Always blue · opening rig</h2>
+          <p>The opening's five point lights and blue ambient, applied to every random shape and palette.</p>
+        </header>
+        <div class="view" aria-label="Opening blue lighting"></div>
+      </article>
+      <article>
+        <header>
+          <h2>Always background-colored</h2>
+          <p>Same strong rig, with room-hue accents and ambient. White keys stay white.</p>
+        </header>
+        <div class="view" aria-label="Background hue lighting"></div>
+      </article>
+      <article>
+        <header>
+          <h2>Another random color</h2>
+          <p>Original strong rig; an independent seeded accent hue per room. Kept as the reference, including its clipping failures.</p>
+        </header>
+        <div class="view" aria-label="Random hue lighting"></div>
+      </article>
+      <article id="random-contrast">
+        <header>
+          <h2>Random color · contrast preserved</h2>
+          <p>Same random hue, fully saturated accents. One dominant white key, low ambient, and bounded directional lighting.</p>
+        </header>
+        <div class="view" aria-label="Random hue lighting with preserved contrast"></div>
+      </article>
+      <article>
+        <header>
+          <h2>Restrained blue + neutral fill</h2>
+          <p>White ambient, a dominant white key, weaker fill, and white mixed into both colored accents.</p>
+        </header>
+        <div class="view" aria-label="Restrained blue lighting"></div>
+      </article>
+      <article>
+        <header>
+          <h2>Restrained background + neutral fill</h2>
+          <p>Selected homepage rig. Accents follow the room hue, with neutral ambient and weaker opposing fill. Uses the same lighting code as random homepage scenes.</p>
+        </header>
+        <div class="view" aria-label="Restrained background hue lighting"></div>
+      </article>
+    </div>
+    <h2>Scene colors</h2>
+    <ol id="palettes"></ol>
+    <p>Drag any card to orbit all views; scroll or pinch to zoom. Use isolated views to check back faces and small facets. Geometry is frozen so motion cannot bias comparisons. Cube views use the real portal renderer, with 512px targets; isolated views render the same scenes directly. Colors use the homepage's sRGB output without tone mapping.</p>
+    <p>Saturated light multiplies saturated material color: a complementary light can nearly remove a material's bright channels. These experiments keep neutral key lights; the restrained versions also keep neutral ambient and reduce the strength and saturation of the colored fill.</p>
+    <p>The contrast-preserving random rig keeps the original hue without whitening the accents. Its directional light budget stays below clipping for these Lambert materials, with low ambient to retain shaded facets. The tradeoff is flatter wall gradients than the original point lights. This preserves surface shading; it does not add cast shadows.</p>
+  </main>
+  <script type="module" src="js/GeometryLightingComparison.js"></script>
+</body>
+
+</html>

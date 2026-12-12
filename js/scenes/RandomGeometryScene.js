@@ -3,16 +3,13 @@ import { RandomGeometryScene as GeometryScene } from '../../webgl-portals/exampl
 import { JiggleHoverBehavior } from '../interactions/JiggleHoverBehavior.js';
 import { ProceduralSceneResources } from './ProceduralSceneResources.js';
 import { configureSceneRendering } from '../SceneRenderConfig.js';
+import { createBackgroundGeometryLights } from './GeometryLighting.js';
 
-// Reuse the library's geometry; interaction policy belongs to the website.
+// Reuse the library's geometry; lighting and interaction policy belong to the website.
 class RandomGeometryScene extends GeometryScene {
   constructor(options = {}) {
     super(options);
     configureSceneRendering(this);
-    // Rear fill lifts the unlit faces without flattening the front key light.
-    const rearFill = new THREE.PointLight(0xffffff, 200);
-    rearFill.position.set(-15, 3, -10);
-    this.add(rearFill);
     this.resources = new ProceduralSceneResources(this.children.slice());
     this.children.forEach((object) => {
       if (object.geometry?.type === 'TorusGeometry') {
@@ -21,6 +18,17 @@ class RandomGeometryScene extends GeometryScene {
       }
     });
     this.jiggleBehavior = new JiggleHoverBehavior(this);
+  }
+
+  init() {
+    const [roomMaterial, subjectMaterial] = this.randComplementPhongMaterials();
+    roomMaterial.side = THREE.BackSide;
+    const room = new THREE.Mesh(
+      new THREE.BoxGeometry(2 * this.size, 2 * this.size, 2 * this.size),
+      roomMaterial
+    );
+    const subject = new THREE.Mesh(this.randGeometry(), subjectMaterial);
+    this.add(...createBackgroundGeometryLights(roomMaterial.color), room, subject);
   }
 
   dispose() {
